@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.cjd.ktaskzj'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.cjd.ktaskzj'
+        minSdk 26
+        targetSdk 34
+        versionCode 4
+        versionName '0.4'
+    }
+
+    // K-Task ZJ has its OWN signing key, different from the other
+    // ZiiJhay apps, so every app is fully separate and can be
+    // installed side by side. See signing/keystore-info.txt — that
+    // key must be kept; every future update depends on it.
+    signingConfigs {
+        ktaskzj {
+            storeFile file('../signing/ktaskzj.keystore')
+            storePassword 'uAUW6TlfytmBgxG5RrX2'
+            keyAlias 'ktaskzj'
+            keyPassword 'uAUW6TlfytmBgxG5RrX2'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.ktaskzj
+        }
+        release {
+            signingConfig signingConfigs.ktaskzj
+            minifyEnabled false
+        }
+    }
+
+    buildFeatures {
+        aidl true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+dependencies {
+    // Shizuku: the one approved third-party dependency, for the
+    // Shizuku access mode (running shell commands with the shell
+    // identity). The Shizuku app itself is installed by the user,
+    // never bundled.
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+}
