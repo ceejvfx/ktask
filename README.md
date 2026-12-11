@@ -260,7 +260,7 @@ make numbers up.
 The family's shared system (ported from Hatch/Pack v0.3): once
 a day at most, and only while online, the app reads the shared
 catalogue at
-`https://raw.githubusercontent.com/ziijhayvfx/ziijhay-apps/main/catalogue.json`
+`https://raw.githubusercontent.com/ceejvfx/ceejvfx-apps/main/catalogue.json`
 and compares its own entry against the installed copy. A newer
 version becomes a card on the Apps tab and one announcement
 popup per version ("Update found", What's new, Update now /
