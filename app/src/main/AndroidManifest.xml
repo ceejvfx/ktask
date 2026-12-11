@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+
+    <!-- Lets the Apps tab list the phone's installed apps (name +
+         icon), so the user picks apps to put to sleep instead of
+         hunting through package names. Android 11+ hides most apps
+         from an app without this. Note for any future store
+         release: this permission needs a policy declaration on
+         Google Play; it is unproblematic for direct APK
+         distribution. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Lets the app see how much each app was used today and when
+         it was last opened (the background lines on
+         the Apps tab). This is a special access the user turns on by hand in
+         the system settings; the app only asks, and works without
+         it — it just cannot show the usage lines then. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <!-- Lets the optional "sleep when the screen turns off" guard
+         run as a foreground service with a small notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Used only to ASK the system to leave K-Task ZJ alone in
+         the battery settings, so the screen-off guard is not put
+         to sleep itself. The user decides on the system screen. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Lets the update check (see UpdateChecker) read the shared
+         ZiiJhay catalogue and, when the user taps "Download and
+         install" on the update card, download the newer K-Task ZJ.
+         Nothing is downloaded in the background beyond the
+         once-a-day catalogue read, and only while the phone is
+         online. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lets the app hand a downloaded update file to the system
+         installer. The user still confirms every install on the
+         installer's own screen. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application
+        android:allowBackup="true"
+        android:hardwareAccelerated="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="K-Task ZJ"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.KTaskZJ.Light">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The screen-off guard: only runs while the user has
+             the auto-sleep setting on. -->
+        <service
+            android:name=".SleepGuardService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- No root mode's hands: an accessibility service the
+             USER turns on by hand in the system settings. While
+             a sleep run the user started is going, it opens each
+             app's settings page and taps Force stop; at every
+             other time it does nothing. -->
+        <service
+            android:name=".SleepAccessibilityService"
+            android:exported="true"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- The Stop button on a No root run's notification. -->
+        <receiver
+            android:name=".NoRootStopReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.cjd.ktaskzj.NOROOT_STOP" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Serves a downloaded update file to the system
+             installer. A tiny stand-in for a library FileProvider,
+             written with plain framework classes. Not exported;
+             the installer gets a per-file read grant with each
+             install intent. -->
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="${applicationId}.apkprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- Shizuku: delivers Shizuku's binder to this app, so the
+             Shizuku access mode (ShellShizukuService, run by
+             Shizuku as a user service in its shell process) can be
+             reached. The Shizuku app itself is NOT bundled — the
+             user installs it separately, and the in-app guide
+             explains how. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true" />
+
+    </application>
+</manifest>

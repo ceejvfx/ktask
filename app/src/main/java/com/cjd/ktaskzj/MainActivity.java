@@ -1,0 +1,2583 @@
+package com.cjd.ktaskzj;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import rikka.shizuku.Shizuku;
+
+/**
+ * K-Task ZJ's one screen: two tabs (Apps, Settings) in the
+ * family's iOS style, plus two full-screen overlays — the
+ * first-run explanation and the No root run progress.
+ *
+ * The Access setup and the three setup guides are NOT overlays:
+ * they are pages in the same scrolling column as the tabs, so
+ * the floating tab bar stays visible and tappable while they
+ * are open, the parent tab keeps its highlight, and their Back
+ * control is a "‹ Back" row at the top of the page. (They used
+ * to be full-screen overlays; the bars' elevation drew them
+ * above the overlay and its bottom Back button showed through
+ * the frosted bar — ghosted and intercepting taps.)
+ *
+ * The whole UI is built in code with the family's drawables and
+ * theme colours, the way the screens differ per state (no way
+ * in yet, no label signal, everything asleep) makes XML copies
+ * of every state heavier than building the rows here.
+ */
+public class MainActivity extends Activity {
+
+    private static final int TAB_APPS = 0;
+    private static final int TAB_SETTINGS = 1;
+
+    // Sub-screen pages shown in place of a tab page. The parent
+    // tab (currentTab) stays selected underneath them.
+    private static final int SUB_NONE = 0;
+    private static final int SUB_ACCESS = 1;
+    private static final int SUB_TUTORIAL = 2;
+
+    private static final int SHIZUKU_REQUEST_CODE = 71;
+
+    private static final int TUT_SHIZUKU = 0;
+    private static final int TUT_ROOT = 1;
+    private static final int TUT_NOROOT = 2;
+
+    /** One row of the Apps tab. Everything about the app is
+     *  computed once per load, off the UI thread (see loadApps),
+     *  and cached here until the next reload. */
+    private static final class AppEntry {
+        String pkg;
+        String name;
+        Drawable icon;
+        boolean stopped; // FLAG_STOPPED: the app is hibernated
+        int state = AppClassifier.UNKNOWN;
+        long pssKb = -1; // -1: no memory figure (no helper data)
+        long lastUsed;   // usage path only: ordering, never shown
+        String infoLine = ""; // the line under the name ("" = none)
+    }
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    private int currentTab = TAB_APPS;
+    private int subScreen = SUB_NONE;
+    private int tutorialReturnSub = SUB_NONE;
+    private boolean accessBackToIntro;
+    private boolean activityStarted;
+
+    // Chrome
+    private ScrollView scrollMain;
+    private LinearLayout pageApps, pageSettings;
+    private LinearLayout pageAccess, pageTutorial;
+    private LinearLayout overlayIntro, overlayProgress;
+    private LinearLayout tabBar;
+    private LinearLayout actionBar;
+    private Button btnHibernate;
+    private TextView tvActionNote;
+    private final TextView[] tabLabels = new TextView[2];
+    private final ImageView[] tabIcons = new ImageView[2];
+    private final View[] tabPills = new View[2];
+
+    // Apps tab pieces that change
+    private BoMascotView mascot;
+    private TextView tvAwakeBig, tvAwakeSmall;
+    private LinearLayout updateCard;
+    private TextView tvUpdateTitle, tvUpdateWhatsNew, tvUpdateStatus;
+    private Button btnUpdateInstall, btnUpdateSkip;
+    private ProgressBar pbUpdateDownload;
+    private LinearLayout accessBanner;
+    private TextView tvAccessBannerBody;
+    private LinearLayout labelCard;
+    private LinearLayout appListBox, safeListBox;
+    private TextView tvSelectAll, tvSafeNote;
+    private EditText etSearch;
+
+    // Settings pieces
+    private TextView tvAccessMode, tvAutoSleepNote, tvLastAutoSleep, tvAboutVersion,
+            tvCheckUpdatesStatus;
+    private Switch swAutoSleep;
+    private Button btnCheckUpdates;
+    private final TextView[] segLabels = new TextView[3];
+
+    // Access page pieces
+    private TextView tvRootStatus, tvShizukuStatus, tvNoRootStatus;
+    private TextView tvTutorialTitle, tvTutorialBody;
+    private Button btnTutorialAction;
+
+    // No root progress overlay pieces
+    private BoMascotView progressBo;
+    private TextView tvProgressLine;
+    private ProgressBar pbRunProgress;
+    private AlertDialog noRootSummaryDialog;
+    private boolean noRootFinishRendered;
+    private boolean progressOverlayDismissed;
+
+    // State
+    private final List<AppEntry> apps = new ArrayList<>();
+    private final Map<String, AppEntry> byPkg = new HashMap<>();
+    private boolean appsLoaded;
+    private boolean loadingApps;
+    /** True when the last load had an honest label signal
+     *  (helper data, or usage access) — the Recommended and
+     *  No need labels exist only then. */
+    private boolean labelsKnown;
+    private int recommendedCount;
+    private int hibernatedCount;
+    private String searchText = "";
+    private boolean hibernating;
+    private int lastWillSleepCount;
+    private boolean actionBarShown;
+    private boolean updateDownloading;
+    private UpdateChecker.Entry updateEntry;
+    private AlertDialog updateDialog;
+    private int tutorialKind = TUT_SHIZUKU;
+    private String tutorialNote;
+
+    private final Shizuku.OnRequestPermissionResultListener shizukuPermissionListener =
+            (requestCode, grantResult) -> {
+                if (requestCode != SHIZUKU_REQUEST_CODE) return;
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    PrivAccess.setMode(MainActivity.this, PrivAccess.MODE_SHIZUKU);
+                    toast("Shizuku is ready.");
+                } else {
+                    toast("Shizuku permission was not given.");
+                }
+                refreshAccessPage();
+                refreshSettings();
+            };
+
+    // ==================================================================
+    // Life cycle
+    // ==================================================================
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        applyThemeChoice();
+        super.onCreate(savedInstanceState);
+        buildUi();
+        setContentView(buildRoot());
+        selectTab(TAB_APPS, false);
+        wireAfterContent();
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener);
+        if (!AppState.introSeen(this)) {
+            showOverlay(overlayIntro);
+        }
+        loadApps(false);
+        UpdateChecker.maybeCheck(this, () -> {
+            refreshUpdateCard();
+            maybeShowUpdatePopup();
+        });
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        activityStarted = true;
+        if (mascot != null) mascot.setLifecyclePaused(false);
+        refreshUpdateCard();
+        maybeShowUpdatePopup();
+        ui.removeCallbacks(progressPoll);
+        ui.post(progressPoll);
+    }
+
+    @Override
+    protected void onStop() {
+        activityStarted = false;
+        ui.removeCallbacks(progressPoll);
+        if (mascot != null) mascot.setLifecyclePaused(true);
+        super.onStop();
+    }
+
+    /** Keeps the No root progress overlay and the end-of-run
+     *  summary in step with the run, which mostly happens while
+     *  Settings pages cover this screen. */
+    private final Runnable progressPoll = new Runnable() {
+        @Override
+        public void run() {
+            syncNoRootUi();
+            if (activityStarted) ui.postDelayed(this, 400);
+        }
+    };
+
+    @Override
+    protected void onDestroy() {
+        try { Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener); }
+        catch (Exception ignored) { }
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Coming back from a settings screen (usage access,
+        // battery, Shizuku) can change what the tabs can show.
+        if (appsLoaded) loadApps(true);
+        refreshSettings();
+        if (subScreen == SUB_ACCESS) refreshAccessPage();
+        syncNoRootUi();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (overlayProgress.getVisibility() == View.VISIBLE) {
+            // The run keeps going (its notification has the Stop
+            // button); only the watching screen goes away.
+            progressOverlayDismissed = true;
+            hideOverlays();
+            return;
+        }
+        if (overlayIntro.getVisibility() == View.VISIBLE) {
+            finishIntro();
+            return;
+        }
+        if (subScreen == SUB_TUTORIAL) {
+            backFromTutorial();
+            return;
+        }
+        if (subScreen == SUB_ACCESS) {
+            backFromAccess();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    // ==================================================================
+    // Theme + small helpers
+    // ==================================================================
+
+    private void applyThemeChoice() {
+        int appearance = AppState.appearance(this);
+        boolean dark;
+        if (appearance == 1) {
+            dark = false;
+        } else if (appearance == 2) {
+            dark = true;
+        } else {
+            int night = getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK;
+            dark = night == Configuration.UI_MODE_NIGHT_YES;
+        }
+        setTheme(dark ? R.style.Theme_KTaskZJ_Dark : R.style.Theme_KTaskZJ_Light);
+    }
+
+    private int colorAttr(int attr) {
+        TypedValue tv = new TypedValue();
+        getTheme().resolveAttribute(attr, tv, true);
+        return tv.data;
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private TextView text(String s, float sp, int colorAttr, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(colorAttr(colorAttr));
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackgroundResource(R.drawable.card_bg);
+        c.setElevation(dp(2));
+        c.setPadding(dp(18), dp(18), dp(18), dp(18));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        c.setLayoutParams(lp);
+        return c;
+    }
+
+    private Button primaryButton(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setTextColor(colorAttr(R.attr.appAccentInk));
+        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        b.setBackgroundResource(R.drawable.btn_primary);
+        b.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        b.setLayoutParams(lp);
+        UiAnim.pressable(b);
+        return b;
+    }
+
+    private Button softButton(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(15);
+        b.setTextColor(colorAttr(R.attr.appInk));
+        b.setBackgroundResource(R.drawable.btn_soft);
+        b.setPadding(dp(16), dp(10), dp(16), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        b.setLayoutParams(lp);
+        UiAnim.pressable(b);
+        return b;
+    }
+
+    private TextView sectionTitle(String s) {
+        TextView t = text(s, 17, R.attr.appInk, true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(20);
+        lp.bottomMargin = dp(2);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    /** A small caps grey header over a group of app rows, the
+     *  way iOS groups its lists. Used for the label sections on
+     *  the Apps tab (Settings keeps the bigger sectionTitle). */
+    private TextView groupHeader(String s) {
+        TextView t = text(s.toUpperCase(), 13, R.attr.appInkSoft, true);
+        t.setLetterSpacing(0.06f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(20);
+        lp.bottomMargin = dp(2);
+        lp.leftMargin = dp(4);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private View divider() {
+        View v = new View(this);
+        v.setBackgroundColor(colorAttr(R.attr.appLine));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        lp.topMargin = dp(10);
+        lp.bottomMargin = dp(10);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private void runBg(Runnable r, String name) {
+        Thread t = new Thread(r, name);
+        t.setDaemon(true);
+        t.start();
+    }
+
+    // ==================================================================
+    // Building the screens
+    // ==================================================================
+
+    private FrameLayout buildRoot() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(colorAttr(R.attr.appBg));
+
+        scrollMain = new ScrollView(this);
+        scrollMain.setFillViewport(true);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(18), dp(20), dp(210));
+        content.addView(pageApps);
+        content.addView(pageSettings);
+        content.addView(pageAccess);
+        content.addView(pageTutorial);
+        scrollMain.addView(content);
+        root.addView(scrollMain);
+
+        root.addView(buildActionBar());
+        root.addView(buildTabBar());
+        root.addView(overlayIntro);
+        root.addView(overlayProgress);
+        return root;
+    }
+
+    private View buildActionBar() {
+        actionBar = new LinearLayout(this);
+        actionBar.setOrientation(LinearLayout.VERTICAL);
+        actionBar.setBackgroundResource(R.drawable.frost_bg);
+        actionBar.setElevation(dp(6));
+        actionBar.setPadding(dp(16), dp(10), dp(16), dp(10));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.BOTTOM;
+        lp.leftMargin = dp(16);
+        lp.rightMargin = dp(16);
+        lp.bottomMargin = dp(88);
+        actionBar.setLayoutParams(lp);
+
+        tvActionNote = text("", 13, R.attr.appInkSoft, false);
+        tvActionNote.setGravity(Gravity.CENTER);
+        actionBar.addView(tvActionNote);
+
+        btnHibernate = new Button(this);
+        btnHibernate.setAllCaps(false);
+        btnHibernate.setTextSize(16);
+        btnHibernate.setTextColor(colorAttr(R.attr.appAccentInk));
+        btnHibernate.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        btnHibernate.setBackgroundResource(R.drawable.btn_primary);
+        btnHibernate.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(6);
+        btnHibernate.setLayoutParams(blp);
+        UiAnim.pressable(btnHibernate);
+        btnHibernate.setOnClickListener(v -> onHibernateTapped());
+        actionBar.addView(btnHibernate);
+        // Hidden until at least one app is marked; refreshActionBar
+        // slides it in and out as the selection changes.
+        actionBar.setVisibility(View.GONE);
+        actionBar.setAlpha(0f);
+        return actionBar;
+    }
+
+    private View buildTabBar() {
+        tabBar = new LinearLayout(this);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setBackgroundResource(R.drawable.frost_bg);
+        tabBar.setElevation(dp(6));
+        tabBar.setPadding(dp(6), dp(6), dp(6), dp(6));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(64));
+        lp.gravity = Gravity.BOTTOM;
+        lp.leftMargin = dp(16);
+        lp.rightMargin = dp(16);
+        lp.bottomMargin = dp(14);
+        tabBar.setLayoutParams(lp);
+
+        String[] names = {"Apps", "Settings"};
+        int[] icons = {R.drawable.ic_tab_apps, R.drawable.ic_tab_settings};
+        for (int i = 0; i < 2; i++) {
+            final int tab = i;
+            FrameLayout cell = new FrameLayout(this);
+            LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            cell.setLayoutParams(cellLp);
+
+            View pill = new View(this);
+            pill.setBackgroundResource(R.drawable.pill_highlight);
+            FrameLayout.LayoutParams pillLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            pill.setLayoutParams(pillLp);
+            pill.setVisibility(View.INVISIBLE);
+            cell.addView(pill);
+            tabPills[i] = pill;
+
+            LinearLayout stack = new LinearLayout(this);
+            stack.setOrientation(LinearLayout.VERTICAL);
+            stack.setGravity(Gravity.CENTER);
+            FrameLayout.LayoutParams stackLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            stack.setLayoutParams(stackLp);
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(icons[i]);
+            icon.setLayoutParams(new LinearLayout.LayoutParams(dp(24), dp(24)));
+            stack.addView(icon);
+            tabIcons[i] = icon;
+            TextView label = text(names[i], 11, R.attr.appInkSoft, false);
+            label.setGravity(Gravity.CENTER);
+            stack.addView(label);
+            tabLabels[i] = label;
+            cell.addView(stack);
+
+            cell.setClickable(true);
+            cell.setOnClickListener(v -> selectTab(tab, true));
+            UiAnim.pressable(cell);
+            tabBar.addView(cell);
+        }
+        return tabBar;
+    }
+
+    private void selectTab(int tab, boolean animate) {
+        boolean fromRight = tab > currentTab;
+        currentTab = tab;
+        // Tapping a tab always leaves any sub-screen: the pages
+        // are content, not overlays, so nothing is left behind
+        // to intercept touches.
+        subScreen = SUB_NONE;
+        for (int i = 0; i < 2; i++) {
+            boolean on = i == tab;
+            tabPills[i].setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+            if (on && animate) UiAnim.popIn(tabPills[i]);
+            tabLabels[i].setTextColor(colorAttr(on ? R.attr.appAccent : R.attr.appInkSoft));
+            tabIcons[i].setColorFilter(colorAttr(on ? R.attr.appAccent : R.attr.appInkSoft));
+        }
+        showContentPage(animate, fromRight);
+    }
+
+    /** Shows whichever page is current — a tab page, or the
+     *  Access / tutorial sub-screen page — and hides the rest.
+     *  While a sub-screen is open the tab pills are untouched:
+     *  the parent tab keeps its highlight. */
+    private void showContentPage(boolean animate, boolean fromRight) {
+        View target = subScreen == SUB_ACCESS ? pageAccess
+                : subScreen == SUB_TUTORIAL ? pageTutorial
+                : currentTab == TAB_APPS ? pageApps : pageSettings;
+        pageApps.setVisibility(target == pageApps ? View.VISIBLE : View.GONE);
+        pageSettings.setVisibility(target == pageSettings ? View.VISIBLE : View.GONE);
+        pageAccess.setVisibility(target == pageAccess ? View.VISIBLE : View.GONE);
+        pageTutorial.setVisibility(target == pageTutorial ? View.VISIBLE : View.GONE);
+        scrollMain.scrollTo(0, 0);
+        if (animate) UiAnim.slideInPage(target, fromRight);
+        if (subScreen == SUB_ACCESS) refreshAccessPage();
+        if (subScreen == SUB_NONE && currentTab == TAB_SETTINGS) refreshSettings();
+        refreshActionBar();
+    }
+
+    /** Opens the Access setup as a page. {@code fromIntro} is
+     *  true when the first-run screen sent the user here — its
+     *  Back row then returns to that screen. */
+    private void openAccess(boolean fromIntro) {
+        accessBackToIntro = fromIntro;
+        hideOverlays();
+        subScreen = SUB_ACCESS;
+        showContentPage(true, true);
+    }
+
+    /** The Access page's Back row (and the hardware Back key):
+     *  back to the first-run screen when that is where the user
+     *  came from, otherwise back to the parent tab page. */
+    private void backFromAccess() {
+        subScreen = SUB_NONE;
+        showContentPage(true, false);
+        if (accessBackToIntro || !AppState.introSeen(this)) {
+            showOverlay(overlayIntro);
+        }
+        accessBackToIntro = false;
+    }
+
+    /** The tutorial page's Back row: back to the Access page
+     *  when the guide was opened from there, otherwise back to
+     *  the parent tab page. */
+    private void backFromTutorial() {
+        subScreen = tutorialReturnSub;
+        tutorialReturnSub = SUB_NONE;
+        showContentPage(true, false);
+    }
+
+    /** A "‹ Back" row for the top of a sub-screen page, iOS
+     *  style — never a floating control near the tab bar. */
+    private TextView backRow(String label, Runnable action) {
+        TextView t = text("‹  " + label, 16, R.attr.appAccent, false);
+        t.setPadding(dp(2), dp(6), dp(12), dp(10));
+        t.setClickable(true);
+        t.setOnClickListener(v -> action.run());
+        UiAnim.pressable(t);
+        return t;
+    }
+
+    // ==================================================================
+    // The floating Hibernate bar: only while something is marked
+    // ==================================================================
+
+    /** The bar belongs to the Apps tab page and only exists
+     *  while at least one app is marked to sleep. It slides up
+     *  and fades in when the first app is marked, and slides
+     *  back down when the selection empties (deselect, Clear,
+     *  or a finished run clearing its slept apps' marks). */
+    private void refreshActionBar() {
+        boolean want = subScreen == SUB_NONE && currentTab == TAB_APPS
+                && lastWillSleepCount > 0;
+        if (want == actionBarShown) return;
+        actionBarShown = want;
+        actionBar.animate().cancel();
+        if (want) {
+            actionBar.setVisibility(View.VISIBLE);
+            if (!UiAnim.on()) {
+                actionBar.setAlpha(1f);
+                actionBar.setTranslationY(0f);
+                return;
+            }
+            float dist = actionBar.getHeight() > 0
+                    ? actionBar.getHeight() + dp(88) : dp(120);
+            actionBar.setAlpha(0f);
+            actionBar.setTranslationY(dist);
+            actionBar.animate().alpha(1f).translationY(0f)
+                    .setDuration(260).setInterpolator(UiAnim.EASE_OUT).start();
+        } else {
+            if (!UiAnim.on()) {
+                actionBar.setVisibility(View.GONE);
+                actionBar.setAlpha(0f);
+                return;
+            }
+            float dist = actionBar.getHeight() > 0
+                    ? actionBar.getHeight() + dp(88) : dp(120);
+            actionBar.animate().alpha(0f).translationY(dist)
+                    .setDuration(220).setInterpolator(UiAnim.EASE_OUT)
+                    .withEndAction(() -> {
+                        if (!actionBarShown) actionBar.setVisibility(View.GONE);
+                    })
+                    .start();
+        }
+    }
+
+    private void wireAfterContent() {
+        // Bo holds still while the list scrolls (weak phones).
+        scrollMain.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            if (x == oldX && y == oldY) return;
+            if (mascot != null) mascot.setScrollPaused(true);
+            ui.removeCallbacks(mascotResume);
+            ui.postDelayed(mascotResume, 160);
+        });
+    }
+
+    private final Runnable mascotResume = () -> {
+        if (mascot != null) mascot.setScrollPaused(false);
+    };
+
+    private void showOverlay(View overlay) {
+        overlayIntro.setVisibility(overlay == overlayIntro ? View.VISIBLE : View.GONE);
+        overlayProgress.setVisibility(overlay == overlayProgress ? View.VISIBLE : View.GONE);
+        UiAnim.fadeIn(overlay);
+    }
+
+    private void hideOverlays() {
+        overlayIntro.setVisibility(View.GONE);
+        overlayProgress.setVisibility(View.GONE);
+    }
+
+    private LinearLayout overlayPage() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(colorAttr(R.attr.appBg));
+        page.setVisibility(View.GONE);
+        // Above the floating bars (they carry elevation 6): an
+        // overlay must really cover them — drawn above, and
+        // clickable so touches never fall through its gaps onto
+        // the tab bar underneath.
+        page.setElevation(dp(16));
+        page.setClickable(true);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        page.setLayoutParams(lp);
+        return page;
+    }
+
+    /** Adds a scrolling body to an overlay page and returns the
+     *  column views should be added to. */
+    private LinearLayout overlayContent(LinearLayout page) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(18), dp(20), dp(40));
+        scroll.addView(content);
+        page.addView(scroll);
+        return content;
+    }
+
+    // ==================================================================
+    // The two tabs + the two sub-screen pages
+    // ==================================================================
+
+    private void buildUi() {
+        buildAppsPage();
+        buildSettingsPage();
+        buildIntroOverlay();
+        buildAccessPage();
+        buildTutorialPage();
+        buildProgressOverlay();
+    }
+
+    /** The watching screen for a No root run: how far it got,
+     *  which app is on screen now, and a big Stop. The run
+     *  itself lives in the accessibility helper — this screen
+     *  only watches it (through NoRootRun) while it is up. */
+    private void buildProgressOverlay() {
+        overlayProgress = overlayPage();
+        LinearLayout c = overlayContent(overlayProgress);
+        c.addView(text("Putting apps to sleep", 28, R.attr.appInk, true));
+        c.addView(text("No root mode is doing this the manual way: each app's "
+                + "own settings page, Force stop tapped for you.",
+                15, R.attr.appInkSoft, false));
+        progressBo = new BoMascotView(this);
+        LinearLayout.LayoutParams boLp = new LinearLayout.LayoutParams(dp(120), dp(120));
+        boLp.gravity = Gravity.CENTER_HORIZONTAL;
+        boLp.topMargin = dp(14);
+        progressBo.setLayoutParams(boLp);
+        progressBo.setMood(BoMascotView.Mood.WORKING);
+        c.addView(progressBo);
+
+        LinearLayout card = card();
+        tvProgressLine = text("", 17, R.attr.appInk, true);
+        tvProgressLine.setGravity(Gravity.CENTER);
+        card.addView(tvProgressLine);
+        pbRunProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pbRunProgress.setMax(1);
+        pbRunProgress.setProgress(0);
+        pbRunProgress.setProgressDrawable(getDrawable(R.drawable.progress_bg));
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+        pbLp.topMargin = dp(14);
+        pbRunProgress.setLayoutParams(pbLp);
+        card.addView(pbRunProgress);
+        c.addView(card);
+
+        LinearLayout warn = card();
+        warn.addView(text("Please don't touch your phone", 16, R.attr.appInk, true));
+        warn.addView(text("Your screen will flip through Settings pages while this "
+                + "works. It stops on its own when the last app is done — or tap "
+                + "Stop, here or in the notification, and it stops after the app "
+                + "on screen.", 14, R.attr.appInkSoft, false));
+        c.addView(warn);
+
+        Button btnStop = primaryButton("Stop");
+        btnStop.setOnClickListener(v -> {
+            NoRootRun.requestStop();
+            toast("Stopping after this app…");
+        });
+        c.addView(btnStop);
+    }
+
+    private void buildAppsPage() {
+        pageApps = new LinearLayout(this);
+        pageApps.setOrientation(LinearLayout.VERTICAL);
+
+        TextView title = text("K-Task ZJ", 34, R.attr.appInk, true);
+        pageApps.addView(title);
+        TextView sub = text("Put apps to sleep. Save your battery.",
+                15, R.attr.appInkSoft, false);
+        pageApps.addView(sub);
+
+        mascot = new BoMascotView(this);
+        LinearLayout.LayoutParams mascotLp = new LinearLayout.LayoutParams(dp(120), dp(120));
+        mascotLp.gravity = Gravity.CENTER_HORIZONTAL;
+        mascotLp.topMargin = dp(6);
+        mascot.setLayoutParams(mascotLp);
+        pageApps.addView(mascot);
+
+        // Update card (hidden until a check finds something).
+        updateCard = card();
+        tvUpdateTitle = text("", 17, R.attr.appInk, true);
+        updateCard.addView(tvUpdateTitle);
+        TextView whatsLabel = text("What's new", 14, R.attr.appInk, true);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wl.topMargin = dp(10);
+        whatsLabel.setLayoutParams(wl);
+        updateCard.addView(whatsLabel);
+        tvUpdateWhatsNew = text("", 14, R.attr.appInkSoft, false);
+        updateCard.addView(tvUpdateWhatsNew);
+        pbUpdateDownload = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pbUpdateDownload.setMax(100);
+        pbUpdateDownload.setProgressDrawable(getDrawable(R.drawable.progress_bg));
+        pbUpdateDownload.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pbl = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+        pbl.topMargin = dp(14);
+        pbUpdateDownload.setLayoutParams(pbl);
+        updateCard.addView(pbUpdateDownload);
+        tvUpdateStatus = text("", 13, R.attr.appInkSoft, false);
+        tvUpdateStatus.setVisibility(View.GONE);
+        updateCard.addView(tvUpdateStatus);
+        btnUpdateInstall = primaryButton("Download and install");
+        btnUpdateInstall.setOnClickListener(v -> onUpdateInstallTapped());
+        updateCard.addView(btnUpdateInstall);
+        btnUpdateSkip = softButton("Skip for now");
+        btnUpdateSkip.setOnClickListener(v -> {
+            if (updateEntry != null) UpdateChecker.skip(this, updateEntry.versionCode);
+            updateEntry = null;
+            refreshUpdateCard();
+        });
+        updateCard.addView(btnUpdateSkip);
+        updateCard.setVisibility(View.GONE);
+        pageApps.addView(updateCard);
+
+        // The awake card (Design A): moon badge, big count, line.
+        LinearLayout awake = card();
+        LinearLayout awakeRow = new LinearLayout(this);
+        awakeRow.setOrientation(LinearLayout.HORIZONTAL);
+        awakeRow.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout badge = new FrameLayout(this);
+        badge.setBackgroundResource(R.drawable.btn_primary);
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        badge.setLayoutParams(badgeLp);
+        ImageView moon = new ImageView(this);
+        moon.setImageResource(R.drawable.ic_moon_badge);
+        FrameLayout.LayoutParams moonLp = new FrameLayout.LayoutParams(dp(24), dp(24));
+        moonLp.gravity = Gravity.CENTER;
+        moon.setLayoutParams(moonLp);
+        badge.addView(moon);
+        awakeRow.addView(badge);
+        LinearLayout awakeTexts = new LinearLayout(this);
+        awakeTexts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams atLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        atLp.leftMargin = dp(12);
+        awakeTexts.setLayoutParams(atLp);
+        tvAwakeBig = text("…", 17, R.attr.appInk, true);
+        awakeTexts.addView(tvAwakeBig);
+        tvAwakeSmall = text("Loading your apps…", 13, R.attr.appInkSoft, false);
+        awakeTexts.addView(tvAwakeSmall);
+        awakeRow.addView(awakeTexts);
+        awake.addView(awakeRow);
+        pageApps.addView(awake);
+
+        // Access banner: shown until a way in is ready.
+        accessBanner = card();
+        accessBanner.addView(text("One more step before sleeping apps",
+                16, R.attr.appInk, true));
+        tvAccessBannerBody = text("Putting other apps to sleep needs a way in: "
+                + "Root, Shizuku, or No root. Set one up and this app can do "
+                + "its work.", 14, R.attr.appInkSoft, false);
+        accessBanner.addView(tvAccessBannerBody);
+        Button btnAccess = primaryButton("Set up access");
+        btnAccess.setOnClickListener(v -> openAccess(false));
+        accessBanner.addView(btnAccess);
+        pageApps.addView(accessBanner);
+
+        // Label explainer: shown while this phone offers no
+        // honest signal for the Recommended / No need labels
+        // (no helper data, no usage access). Hibernated needs
+        // neither — the system itself reports it.
+        labelCard = card();
+        labelCard.addView(text("See which apps are worth sleeping",
+                16, R.attr.appInk, true));
+        labelCard.addView(text("Every app can carry a label — Recommended, "
+                + "No need, or Hibernated. With Root or Shizuku, K-Task ZJ "
+                + "also shows how much memory each app is using. Without "
+                + "them, allow usage access and the labels work from each "
+                + "app's recent activity instead — the same labels, in "
+                + "every mode.", 14, R.attr.appInkSoft, false));
+        Button btnLabelAccess = primaryButton("Set up access");
+        btnLabelAccess.setOnClickListener(v -> openAccess(false));
+        labelCard.addView(btnLabelAccess);
+        Button btnLabelUsage = softButton("Allow usage access");
+        btnLabelUsage.setOnClickListener(v -> openUsageAccessSettings());
+        labelCard.addView(btnLabelUsage);
+        labelCard.setVisibility(View.GONE);
+        pageApps.addView(labelCard);
+
+        // Search + Select all row.
+        LinearLayout toolsRow = new LinearLayout(this);
+        toolsRow.setOrientation(LinearLayout.HORIZONTAL);
+        toolsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams toolsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        toolsLp.topMargin = dp(18);
+        toolsRow.setLayoutParams(toolsLp);
+        etSearch = new EditText(this);
+        etSearch.setHint("Search apps");
+        etSearch.setSingleLine(true);
+        etSearch.setTextSize(15);
+        etSearch.setTextColor(colorAttr(R.attr.appInk));
+        etSearch.setHintTextColor(colorAttr(R.attr.appInkSoft));
+        etSearch.setBackgroundResource(R.drawable.btn_soft);
+        etSearch.setPadding(dp(14), dp(8), dp(14), dp(8));
+        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        etSearch.setLayoutParams(searchLp);
+        etSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) {
+                searchText = s.toString().trim().toLowerCase();
+                renderAppList();
+            }
+        });
+        toolsRow.addView(etSearch);
+        tvSelectAll = text("Select all", 15, R.attr.appAccent, true);
+        tvSelectAll.setPadding(dp(14), dp(8), dp(4), dp(8));
+        tvSelectAll.setClickable(true);
+        tvSelectAll.setOnClickListener(v -> onSelectAllTapped());
+        UiAnim.pressable(tvSelectAll);
+        toolsRow.addView(tvSelectAll);
+        pageApps.addView(toolsRow);
+
+        // The label sections (Recommended / No need /
+        // Hibernated) are built per render — which of them
+        // exist depends on the signal this phone offers.
+        appListBox = new LinearLayout(this);
+        appListBox.setOrientation(LinearLayout.VERTICAL);
+        pageApps.addView(appListBox);
+
+        pageApps.addView(groupHeader("Safe"));
+        tvSafeNote = text("Safe apps are never put to sleep. Some apps start out Safe "
+                + "so you never miss a message or an alarm — you can change any of them "
+                + "with a long press.", 13, R.attr.appInkSoft, false);
+        pageApps.addView(tvSafeNote);
+        safeListBox = new LinearLayout(this);
+        safeListBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams safeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        safeLp.topMargin = dp(8);
+        safeListBox.setLayoutParams(safeLp);
+        pageApps.addView(safeListBox);
+    }
+
+    private void buildSettingsPage() {
+        pageSettings = new LinearLayout(this);
+        pageSettings.setOrientation(LinearLayout.VERTICAL);
+        pageSettings.addView(text("Settings", 34, R.attr.appInk, true));
+
+        pageSettings.addView(sectionTitle("Appearance"));
+        LinearLayout appearance = card();
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setBackgroundResource(R.drawable.seg_track);
+        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        String[] segNames = {"Automatic", "Light", "Dark"};
+        for (int i = 0; i < 3; i++) {
+            final int value = i;
+            TextView label = text(segNames[i], 14, R.attr.appInk, false);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(dp(6), dp(8), dp(6), dp(8));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            label.setLayoutParams(lp);
+            label.setClickable(true);
+            label.setOnClickListener(v -> {
+                AppState.setAppearance(this, value);
+                recreate();
+            });
+            UiAnim.pressable(label);
+            seg.addView(label);
+            segLabels[i] = label;
+        }
+        appearance.addView(seg);
+        pageSettings.addView(appearance);
+
+        pageSettings.addView(sectionTitle("Access"));
+        LinearLayout access = card();
+        access.addView(text("How K-Task ZJ puts apps to sleep", 16, R.attr.appInk, true));
+        access.addView(text("Three ways in: Root, Shizuku, or No root.",
+                14, R.attr.appInkSoft, false));
+        tvAccessMode = text("", 14, R.attr.appInk, true);
+        LinearLayout.LayoutParams modeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        modeLp.topMargin = dp(10);
+        tvAccessMode.setLayoutParams(modeLp);
+        access.addView(tvAccessMode);
+        Button btnChangeAccess = softButton("Change");
+        btnChangeAccess.setOnClickListener(v -> openAccess(false));
+        access.addView(btnChangeAccess);
+        Button btnShizukuGuide = softButton("Shizuku setup guide");
+        btnShizukuGuide.setOnClickListener(v -> showTutorial(TUT_SHIZUKU, null));
+        access.addView(btnShizukuGuide);
+        Button btnRootGuide = softButton("How root access works");
+        btnRootGuide.setOnClickListener(v -> showTutorial(TUT_ROOT, null));
+        access.addView(btnRootGuide);
+        Button btnNoRootGuideSettings = softButton("How No root mode works");
+        btnNoRootGuideSettings.setOnClickListener(v -> showTutorial(TUT_NOROOT, null));
+        access.addView(btnNoRootGuideSettings);
+        pageSettings.addView(access);
+
+        pageSettings.addView(sectionTitle("Auto-sleep"));
+        LinearLayout auto = card();
+        LinearLayout autoRow = switchRow("Sleep when the screen turns off",
+                "Marked apps are put to sleep every time the display goes off.");
+        swAutoSleep = (Switch) autoRow.getTag();
+        swAutoSleep.setOnCheckedChangeListener((button, checked) -> {
+            AppState.setAutoSleep(this, checked);
+            SleepGuardService.sync(this);
+            refreshSettings();
+        });
+        auto.addView(autoRow);
+        tvAutoSleepNote = text("", 13, R.attr.appInkSoft, false);
+        LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        noteLp.topMargin = dp(10);
+        tvAutoSleepNote.setLayoutParams(noteLp);
+        auto.addView(tvAutoSleepNote);
+        tvLastAutoSleep = text("", 13, R.attr.appInk, false);
+        LinearLayout.LayoutParams lastLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lastLp.topMargin = dp(8);
+        tvLastAutoSleep.setLayoutParams(lastLp);
+        tvLastAutoSleep.setVisibility(View.GONE);
+        auto.addView(tvLastAutoSleep);
+        pageSettings.addView(auto);
+
+        pageSettings.addView(sectionTitle("Battery"));
+        LinearLayout battery = card();
+        battery.addView(text("Let K-Task ZJ keep running", 16, R.attr.appInk, true));
+        battery.addView(text("Some phones stop apps in the background to save battery. "
+                + "If auto-sleep or the app list stops working when you leave the app, "
+                + "allow K-Task ZJ to run without battery limits.",
+                14, R.attr.appInkSoft, false));
+        Button btnBattery = softButton("Open battery settings");
+        btnBattery.setOnClickListener(v -> openBatterySettings());
+        battery.addView(btnBattery);
+        pageSettings.addView(battery);
+
+        pageSettings.addView(sectionTitle("About"));
+        LinearLayout about = card();
+        about.addView(text("K-Task ZJ", 16, R.attr.appInk, true));
+        tvAboutVersion = text("", 14, R.attr.appInkSoft, false);
+        about.addView(tvAboutVersion);
+        about.addView(text("Puts apps to sleep so they stop using your battery in the "
+                + "background, and wakes them only when you open them again.",
+                14, R.attr.appInkSoft, false));
+        btnCheckUpdates = softButton("Check for updates");
+        btnCheckUpdates.setOnClickListener(v -> onCheckUpdatesTapped());
+        about.addView(btnCheckUpdates);
+        tvCheckUpdatesStatus = text("", 13, R.attr.appInkSoft, false);
+        about.addView(tvCheckUpdatesStatus);
+        about.addView(divider());
+        about.addView(text("Made by Carl Justine Dagohoy", 14, R.attr.appInk, true));
+        about.addView(text("ZiiJhayy", 13, R.attr.appInkSoft, false));
+        pageSettings.addView(about);
+    }
+
+    /** A title + line + iOS switch row; the Switch is the row's tag. */
+    private LinearLayout switchRow(String title, String line) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        texts.setLayoutParams(textsLp);
+        texts.addView(text(title, 15, R.attr.appInk, false));
+        if (line != null) texts.addView(text(line, 13, R.attr.appInkSoft, false));
+        row.addView(texts);
+        Switch sw = new Switch(this);
+        sw.setShowText(false);
+        sw.setTrackResource(R.drawable.switch_track);
+        sw.setThumbResource(R.drawable.switch_thumb);
+        row.addView(sw);
+        row.setTag(sw);
+        return row;
+    }
+
+    private void buildIntroOverlay() {
+        overlayIntro = overlayPage();
+        LinearLayout c = overlayContent(overlayIntro);
+        c.addView(text("K-Task ZJ", 34, R.attr.appInk, true));
+        c.addView(text("Put apps to sleep. Save your battery.", 15, R.attr.appInkSoft, false));
+        BoMascotView bo = new BoMascotView(this);
+        LinearLayout.LayoutParams boLp = new LinearLayout.LayoutParams(dp(120), dp(120));
+        boLp.gravity = Gravity.CENTER_HORIZONTAL;
+        boLp.topMargin = dp(10);
+        bo.setLayoutParams(boLp);
+        c.addView(bo);
+
+        LinearLayout how = card();
+        how.addView(text("How it works", 16, R.attr.appInk, true));
+        how.addView(text("You pick the apps. When you tap Hibernate, K-Task ZJ "
+                + "force-stops them: they stop all background work and stay asleep "
+                + "until you open them again. A slept app's messages and alarms "
+                + "pause too — apps you need can be marked Safe, and Safe apps "
+                + "are never slept.", 14, R.attr.appInkSoft, false));
+        c.addView(how);
+
+        LinearLayout needs = card();
+        needs.addView(text("Two permissions, both your choice", 16, R.attr.appInk, true));
+        needs.addView(text("Access — force-stopping other apps needs Root, the free "
+                + "Shizuku helper app, or No root mode, which taps Force stop on "
+                + "the apps' own settings pages through an accessibility helper "
+                + "you turn on yourself. Without one of them, K-Task ZJ can show "
+                + "your apps but cannot put them to sleep.\n\n"
+                + "Usage access — optional, and only for the labels each app "
+                + "carries (Recommended, No need, Hibernated): with it, the "
+                + "labels work from each app's recent activity when no helper "
+                + "is set up. It is never needed to put an app to sleep, and "
+                + "its hours are never shown.", 14, R.attr.appInkSoft, false));
+        Button btnSetup = primaryButton("Set up access");
+        btnSetup.setOnClickListener(v -> openAccess(true));
+        needs.addView(btnSetup);
+        c.addView(needs);
+
+        LinearLayout battery = card();
+        battery.addView(text("One phone setting", 16, R.attr.appInk, true));
+        battery.addView(text("Some phones put K-Task ZJ itself to sleep in the "
+                + "background. If that happens, auto-sleep cannot run. You can allow "
+                + "K-Task ZJ to run without battery limits.", 14, R.attr.appInkSoft, false));
+        Button btnBatteryIntro = softButton("Allow without battery limits");
+        btnBatteryIntro.setOnClickListener(v -> requestIgnoreBatteryOptimizations());
+        battery.addView(btnBatteryIntro);
+        c.addView(battery);
+
+        Button btnSkip = primaryButton("Start using K-Task ZJ");
+        btnSkip.setOnClickListener(v -> finishIntro());
+        c.addView(btnSkip);
+    }
+
+    private void finishIntro() {
+        AppState.markIntroSeen(this);
+        hideOverlays();
+    }
+
+    private void buildAccessPage() {
+        pageAccess = new LinearLayout(this);
+        pageAccess.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout c = pageAccess;
+        c.addView(backRow("Back", this::backFromAccess));
+        c.addView(text("Access", 34, R.attr.appInk, true));
+        c.addView(text("How can K-Task ZJ put apps to sleep?", 17, R.attr.appInk, true));
+        c.addView(text("Android does not let a normal app stop other apps directly. "
+                + "Root and Shizuku can — and without either, the No root way goes "
+                + "through the apps' own settings pages. The three ways in are "
+                + "equals here: pick the one this phone can use — we will "
+                + "remember it.", 15, R.attr.appInkSoft, false));
+
+        LinearLayout root = card();
+        root.addView(text("Root", 17, R.attr.appInk, true));
+        root.addView(text("For rooted phones (Magisk and similar). The strongest way in.",
+                14, R.attr.appInkSoft, false));
+        tvRootStatus = text("", 14, R.attr.appAccent, true);
+        LinearLayout.LayoutParams rsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rsLp.topMargin = dp(8);
+        tvRootStatus.setLayoutParams(rsLp);
+        root.addView(tvRootStatus);
+        Button btnRoot = primaryButton("Use Root");
+        btnRoot.setOnClickListener(v -> onUseRootTapped());
+        root.addView(btnRoot);
+        Button btnRootGuide = softButton("How root access works");
+        btnRootGuide.setOnClickListener(v -> showTutorial(TUT_ROOT, null));
+        root.addView(btnRootGuide);
+        c.addView(root);
+
+        LinearLayout shizuku = card();
+        shizuku.addView(text("Shizuku", 17, R.attr.appInk, true));
+        shizuku.addView(text("No root needed. Uses the free Shizuku helper app.",
+                14, R.attr.appInkSoft, false));
+        tvShizukuStatus = text("", 14, R.attr.appAccent, true);
+        LinearLayout.LayoutParams ssLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ssLp.topMargin = dp(8);
+        tvShizukuStatus.setLayoutParams(ssLp);
+        shizuku.addView(tvShizukuStatus);
+        Button btnShizuku = primaryButton("Use Shizuku");
+        btnShizuku.setOnClickListener(v -> onUseShizukuTapped());
+        shizuku.addView(btnShizuku);
+        Button btnShizukuGuide = softButton("How to set up Shizuku");
+        btnShizukuGuide.setOnClickListener(v -> showTutorial(TUT_SHIZUKU, null));
+        shizuku.addView(btnShizukuGuide);
+        c.addView(shizuku);
+
+        LinearLayout noroot = card();
+        noroot.addView(text("No root", 17, R.attr.appInk, true));
+        noroot.addView(text("No root and no Shizuku. K-Task ZJ opens each app's own "
+                + "settings page and taps Force stop for you, one app at a time — "
+                + "the way Greenify works without root. It needs one helper turned "
+                + "on in the phone's Accessibility settings.", 14, R.attr.appInkSoft, false));
+        tvNoRootStatus = text("", 14, R.attr.appAccent, true);
+        LinearLayout.LayoutParams nsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nsLp.topMargin = dp(8);
+        tvNoRootStatus.setLayoutParams(nsLp);
+        noroot.addView(tvNoRootStatus);
+        Button btnNoRoot = primaryButton("Use No root");
+        btnNoRoot.setOnClickListener(v -> onUseNoRootTapped());
+        noroot.addView(btnNoRoot);
+        Button btnNoRootGuide = softButton("How No root mode works");
+        btnNoRootGuide.setOnClickListener(v -> showTutorial(TUT_NOROOT, null));
+        noroot.addView(btnNoRootGuide);
+        c.addView(noroot);
+    }
+
+    private void buildTutorialPage() {
+        pageTutorial = new LinearLayout(this);
+        pageTutorial.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout c = pageTutorial;
+        c.addView(backRow("Back", this::backFromTutorial));
+        tvTutorialTitle = text("", 28, R.attr.appInk, true);
+        c.addView(tvTutorialTitle);
+        tvTutorialBody = text("", 15, R.attr.appInkSoft, false);
+        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bodyLp.topMargin = dp(10);
+        tvTutorialBody.setLayoutParams(bodyLp);
+        c.addView(tvTutorialBody);
+        btnTutorialAction = primaryButton("");
+        btnTutorialAction.setOnClickListener(v -> {
+            if (tutorialKind == TUT_SHIZUKU) {
+                openShizukuApp();
+            } else if (tutorialKind == TUT_NOROOT) {
+                openAccessibilitySettings();
+            } else {
+                backFromTutorial();
+                onUseRootTapped();
+            }
+        });
+        c.addView(btnTutorialAction);
+    }
+
+    private void showTutorial(int kind, String note) {
+        tutorialKind = kind;
+        tutorialNote = note;
+        // Where Back goes: the Access page when the guide was
+        // opened from there, the parent tab page otherwise.
+        if (subScreen != SUB_TUTORIAL) tutorialReturnSub = subScreen;
+        if (kind == TUT_NOROOT) {
+            tvTutorialTitle.setText("No root mode");
+            tvTutorialBody.setText(
+                    "No root and no Shizuku? K-Task ZJ can still put apps to "
+                    + "sleep — the way Greenify does it without root.\n\n"
+                    + "It cannot stop apps directly, so it does what you would "
+                    + "do by hand: it opens each app's own settings page and "
+                    + "taps Force stop for you, one app at a time. For that, "
+                    + "Android needs you to turn on K-Task ZJ's accessibility "
+                    + "helper.\n\n"
+                    + "The helper only runs during a sleep run you started. It "
+                    + "looks for the Force stop button on settings pages and "
+                    + "taps it, then the confirmation — nothing else, at no "
+                    + "other time.\n\n"
+                    + "1  Tap \u201COpen Accessibility settings\u201D below.\n\n"
+                    + "2  Open \u201CInstalled apps\u201D (on some phones "
+                    + "\u201CInstalled services\u201D) and tap \u201CK-Task ZJ "
+                    + "sleep helper\u201D.\n\n"
+                    + "3  Turn it on. Android shows a strong warning for every "
+                    + "accessibility app — read it, and allow if you agree.\n\n"
+                    + "4  Come back here. No root mode is ready.\n\n"
+                    + "While a sleep run works, your screen flips through "
+                    + "Settings pages by itself. Please don't touch your phone "
+                    + "until it finishes — and any run can be stopped from its "
+                    + "notification."
+                    + (note == null ? "" : "\n\n" + note));
+            btnTutorialAction.setText("Open Accessibility settings");
+        } else if (kind == TUT_SHIZUKU) {
+            tvTutorialTitle.setText("Set up Shizuku");
+            tvTutorialBody.setText(
+                    "Shizuku is a free helper app. While it is running, it lets "
+                    + "K-Task ZJ force-stop apps — no root needed. You only need "
+                    + "to start it again after the phone restarts.\n\n"
+                    + "1  Install the Shizuku app. Tap \u201COpen Shizuku\u201D below — "
+                    + "if you do not have it yet, that opens its Play Store page.\n\n"
+                    + "2  Turn on Developer options: open Settings, tap \u201CAbout "
+                    + "phone\u201D, then tap \u201CBuild number\u201D 7 times.\n\n"
+                    + "3  In Settings, open \u201CDeveloper options\u201D and turn on "
+                    + "\u201CWireless debugging\u201D.\n\n"
+                    + "4  Open Shizuku and tap \u201CStart via Wireless debugging\u201D, "
+                    + "then tap \u201CPairing\u201D.\n\n"
+                    + "5  Go to \u201CWireless debugging\u201D, tap \u201CPair device with "
+                    + "pairing code\u201D, and type the code you see into Shizuku's "
+                    + "pairing notification.\n\n"
+                    + "6  Back in Shizuku, tap \u201CStart\u201D. When it says Shizuku is "
+                    + "running, come back here, tap \u201CShizuku\u201D on the access "
+                    + "screen, and tap \u201CAllow\u201D."
+                    + (note == null ? "" : "\n\n" + note));
+            btnTutorialAction.setText("Open Shizuku");
+        } else {
+            tvTutorialTitle.setText("Root access");
+            tvTutorialBody.setText(
+                    "If this phone is rooted — for example with Magisk — K-Task ZJ "
+                    + "can force-stop apps directly. Nothing on your phone is "
+                    + "changed; the app only stops the apps you pick.\n\n"
+                    + "1  Tap \u201CRoot\u201D on the access screen.\n\n"
+                    + "2  Your root app will ask if K-Task ZJ may use root. On "
+                    + "Magisk, the question pops up by itself.\n\n"
+                    + "3  Tap \u201CAllow\u201D (or \u201CGrant\u201D). If you do not want to be "
+                    + "asked every time, choose the option that remembers your "
+                    + "answer.\n\n"
+                    + "4  That is all — pick your apps and put them to sleep.\n\n"
+                    + "No root on this phone? Shizuku does the same job without root."
+                    + (note == null ? "" : "\n\n" + note));
+            btnTutorialAction.setText("Try root now");
+        }
+        subScreen = SUB_TUTORIAL;
+        showContentPage(true, true);
+    }
+
+    private void openShizukuApp() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(
+                PrivAccess.SHIZUKU_PACKAGE);
+        if (launch != null) {
+            try {
+                startActivity(launch);
+                return;
+            } catch (Exception ignored) { }
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("market://details?id=" + PrivAccess.SHIZUKU_PACKAGE)));
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                        "https://play.google.com/store/apps/details?id="
+                                + PrivAccess.SHIZUKU_PACKAGE)));
+            } catch (Exception ignored) {
+                toast("Shizuku could not be opened.");
+            }
+        }
+    }
+
+    // ==================================================================
+    // The app list
+    // ==================================================================
+
+    /** (Re)loads the installed user apps on a background
+     *  thread; renders when done. Everything the list shows is
+     *  computed here, off the UI thread, and cached on the
+     *  entries until the next reload:
+     *
+     *    - the system's stopped flag (the Hibernated label —
+     *      free, no permission, no helper);
+     *    - when Root or Shizuku is the way in, one meminfo dump
+     *      through the helper: which apps are running, and how
+     *      much memory each one uses (the only memory figures
+     *      the app ever shows — real readings, never estimates);
+     *    - when usage access was allowed, each app's last-used
+     *      time, which drives the Recommended / No need labels
+     *      when there is no helper. The usage hours themselves
+     *      are never shown anywhere.
+     */
+    private void loadApps(boolean keepSearch) {
+        if (loadingApps) return;
+        loadingApps = true;
+        final Context app = getApplicationContext();
+        runBg(() -> {
+            List<AppEntry> found = new ArrayList<>();
+            boolean labels = false;
+            try {
+                PackageManager pm = getPackageManager();
+                for (ApplicationInfo info : pm.getInstalledApplications(0)) {
+                    if ((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
+                    if (info.packageName.equals(getPackageName())) continue;
+                    AppEntry e = new AppEntry();
+                    e.pkg = info.packageName;
+                    e.name = pm.getApplicationLabel(info).toString();
+                    e.stopped = (info.flags & ApplicationInfo.FLAG_STOPPED) != 0;
+                    try {
+                        e.icon = pm.getApplicationIcon(info);
+                    } catch (Exception ignored) { }
+                    found.add(e);
+                }
+
+                // The helper's view, when Root or Shizuku is the
+                // way in. A helper that does not answer is not
+                // an error here: no memory figures this time,
+                // and the labels fall back to the usage stats.
+                Map<String, Long> byProcess = null;
+                if (PrivAccess.isPrivileged(PrivAccess.mode(app))) {
+                    try {
+                        PrivBackend backend = PrivAccess.backend(app);
+                        ShellProtocol.Result dump = backend.exec("dumpsys meminfo");
+                        if (dump.exitCode == 0) {
+                            Map<String, Long> parsed = MemInfo.pssByProcess(dump.output);
+                            if (!parsed.isEmpty()) byProcess = parsed;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+
+                boolean usageAccess = UsageHelper.hasAccess(app);
+                Map<String, UsageHelper.Usage> usage = usageAccess
+                        ? UsageHelper.query(app,
+                                System.currentTimeMillis() - 7L * 24 * 3600 * 1000,
+                                System.currentTimeMillis())
+                        : new HashMap<>();
+
+                long now = System.currentTimeMillis();
+                labels = byProcess != null || usageAccess;
+                for (AppEntry e : found) {
+                    Boolean running = null;
+                    if (byProcess != null) {
+                        e.pssKb = MemInfo.packagePssKb(byProcess, e.pkg);
+                        running = e.pssKb >= 0;
+                    }
+                    UsageHelper.Usage u = usage.get(e.pkg);
+                    if (u != null) e.lastUsed = u.lastUsed;
+                    e.state = AppClassifier.classify(e.stopped, running,
+                            usageAccess, e.lastUsed, now);
+                    e.infoLine = infoLineFor(e, running);
+                }
+            } catch (Exception ignored) {
+            }
+            found.sort((a, b) -> {
+                int ra = stateRank(a.state), rb = stateRank(b.state);
+                if (ra != rb) return Integer.compare(ra, rb);
+                if (a.pssKb != b.pssKb) return Long.compare(b.pssKb, a.pssKb);
+                if (a.lastUsed != b.lastUsed) return Long.compare(b.lastUsed, a.lastUsed);
+                return a.name.compareToIgnoreCase(b.name);
+            });
+            final boolean labelsFinal = labels;
+            ui.post(() -> {
+                loadingApps = false;
+                apps.clear();
+                apps.addAll(found);
+                byPkg.clear();
+                for (AppEntry e : apps) byPkg.put(e.pkg, e);
+                appsLoaded = true;
+                labelsKnown = labelsFinal;
+                applySafeDefaults();
+                renderAppList();
+            });
+        }, "ktaskzj-load-apps");
+    }
+
+    /** Section order on the Apps tab: Recommended first (the
+     *  point of the screen), then No need, then the unlabelled,
+     *  then Hibernated. */
+    private static int stateRank(int state) {
+        switch (state) {
+            case AppClassifier.RECOMMENDED: return 0;
+            case AppClassifier.NO_NEED: return 1;
+            case AppClassifier.HIBERNATED: return 3;
+            default: return 2;
+        }
+    }
+
+    /** The line under an app's name. Memory figures come only
+     *  from the helper's real readings; a stopped app says it
+     *  is asleep; an app the helper sees as not running says
+     *  so. On the usage path — and with no signal at all —
+     *  there is no line: the label chip carries the state, and
+     *  no time or memory figure is ever made up. */
+    private static String infoLineFor(AppEntry e, Boolean running) {
+        if (e.stopped) return "Asleep — wakes when you open it";
+        if (running != null) {
+            if (e.pssKb >= 0) {
+                return "Using " + Friendly.formatMemory(e.pssKb) + " memory";
+            }
+            return "Not running";
+        }
+        return "";
+    }
+
+    /** The packages the system currently reports as stopped. */
+    private Set<String> stoppedPkgs() {
+        Set<String> out = new HashSet<>();
+        for (AppEntry e : apps) {
+            if (e.stopped) out.add(e.pkg);
+        }
+        return out;
+    }
+
+    /** First run only: sensible apps start out Safe — the
+     *  launcher, the alarm clock, and the texting app — so
+     *  nobody sleeps through an alarm or misses a text by
+     *  accident. The user can change any of them. */
+    private void applySafeDefaults() {
+        if (AppState.safeDefaultsDone(this)) return;
+        Set<String> safe = AppState.safe(this);
+        PackageManager pm = getPackageManager();
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo homeInfo = pm.resolveActivity(home, 0);
+            if (homeInfo != null && homeInfo.activityInfo != null) {
+                safe.add(homeInfo.activityInfo.packageName);
+            }
+        } catch (Exception ignored) { }
+        try {
+            String sms = android.provider.Telephony.Sms.getDefaultSmsPackage(this);
+            if (sms != null) safe.add(sms);
+        } catch (Exception ignored) { }
+        try {
+            Intent alarm = new Intent(android.provider.AlarmClock.ACTION_SET_ALARM);
+            List<android.content.pm.ResolveInfo> clocks =
+                    pm.queryIntentActivities(alarm, 0);
+            for (android.content.pm.ResolveInfo ri : clocks) {
+                if (ri.activityInfo != null) safe.add(ri.activityInfo.packageName);
+            }
+        } catch (Exception ignored) { }
+        safe.remove(getPackageName());
+        AppState.setSafe(this, safe);
+        AppState.markSafeDefaultsDone(this);
+    }
+
+    private List<String> allPkgsInOrder() {
+        List<String> out = new ArrayList<>();
+        for (AppEntry e : apps) out.add(e.pkg);
+        return out;
+    }
+
+    /** One labelled group of app rows under a small caps
+     *  header. An empty group shows nothing at all, header
+     *  included. */
+    private void addAppGroup(String title, List<AppEntry> group) {
+        if (group.isEmpty()) return;
+        appListBox.addView(groupHeader(title));
+        for (AppEntry e : group) appListBox.addView(appRow(e, false));
+    }
+
+    private void renderAppList() {
+        if (!appsLoaded) return;
+        Set<String> marked = AppState.marked(this);
+        Set<String> safe = AppState.safe(this);
+        labelCard.setVisibility(labelsKnown ? View.GONE : View.VISIBLE);
+        boolean helperOff = PrivAccess.MODE_NOROOT.equals(PrivAccess.mode(this))
+                && !PrivAccess.accessibilityEnabled(this);
+        accessBanner.setVisibility(!PrivAccess.isSetUp(this) || helperOff
+                ? View.VISIBLE : View.GONE);
+        tvAccessBannerBody.setText(helperOff
+                ? "No root mode is picked, but its accessibility helper is off. "
+                        + "Turn it on and this app can do its work."
+                : "Putting other apps to sleep needs a way in: Root, Shizuku, "
+                        + "or No root. Set one up and this app can do its work.");
+
+        appListBox.removeAllViews();
+        safeListBox.removeAllViews();
+        List<AppEntry> recommended = new ArrayList<>();
+        List<AppEntry> noNeed = new ArrayList<>();
+        List<AppEntry> hibernated = new ArrayList<>();
+        List<AppEntry> plain = new ArrayList<>();
+        int willSleepCount = 0;
+        int shown = 0;
+        int safeShown = 0;
+        for (AppEntry e : apps) {
+            if (!searchText.isEmpty()
+                    && !e.name.toLowerCase().contains(searchText)
+                    && !e.pkg.toLowerCase().contains(searchText)) {
+                continue;
+            }
+            shown++;
+            if (safe.contains(e.pkg)) {
+                safeListBox.addView(appRow(e, true));
+                safeShown++;
+                continue;
+            }
+            switch (e.state) {
+                case AppClassifier.RECOMMENDED: recommended.add(e); break;
+                case AppClassifier.NO_NEED: noNeed.add(e); break;
+                case AppClassifier.HIBERNATED: hibernated.add(e); break;
+                default: plain.add(e); break;
+            }
+            if (!e.stopped && marked.contains(e.pkg)) willSleepCount++;
+        }
+        if (labelsKnown) {
+            addAppGroup("Recommended to hibernate", recommended);
+            addAppGroup("No need to hibernate", noNeed);
+            for (AppEntry e : plain) appListBox.addView(appRow(e, false));
+            addAppGroup("Hibernated", hibernated);
+        } else {
+            // No honest signal: one plain group with no labels —
+            // except Hibernated, which the system itself
+            // reports and which needs no signal at all.
+            for (AppEntry e : plain) appListBox.addView(appRow(e, false));
+            addAppGroup("Hibernated", hibernated);
+        }
+        if (shown == 0) {
+            appListBox.addView(text(apps.isEmpty()
+                    ? "No apps found."
+                    : "No apps match your search.", 14, R.attr.appInkSoft, false));
+        }
+        if (safeShown == 0) {
+            safeListBox.addView(text("Nothing is Safe right now. Long-press any app "
+                    + "to keep it safe.", 14, R.attr.appInkSoft, false));
+        }
+
+        // The header card counts the whole phone, not the
+        // search: how many apps are worth sleeping, or — with
+        // no label signal — how many are already asleep.
+        int recTotal = 0, hibTotal = 0;
+        for (AppEntry e : apps) {
+            if (safe.contains(e.pkg)) continue;
+            if (e.state == AppClassifier.RECOMMENDED) recTotal++;
+            if (e.state == AppClassifier.HIBERNATED) hibTotal++;
+        }
+        recommendedCount = recTotal;
+        hibernatedCount = hibTotal;
+
+        boolean all = SleepLogic.allSelected(allPkgsInOrder(), marked, safe,
+                stoppedPkgs(), getPackageName());
+        tvSelectAll.setText(all ? "Clear" : "Select all");
+        lastWillSleepCount = willSleepCount;
+        refreshActionBar();
+
+        if (labelsKnown) {
+            tvAwakeBig.setText(recTotal == 0
+                    ? "Nothing needs hibernating"
+                    : recTotal + (recTotal == 1
+                            ? " app recommended to hibernate"
+                            : " apps recommended to hibernate"));
+            tvAwakeSmall.setText(recTotal == 0
+                    ? "No app is bothering your phone right now."
+                    : "Worth putting to sleep to save your battery.");
+        } else {
+            tvAwakeBig.setText(hibTotal == 0
+                    ? "Nothing hibernated yet"
+                    : hibTotal + (hibTotal == 1
+                            ? " app hibernated" : " apps hibernated"));
+            tvAwakeSmall.setText(hibTotal == 0
+                    ? "Mark apps below and they will sleep when you tap Hibernate."
+                    : "Slept apps wake when you open them.");
+        }
+        btnHibernate.setText(willSleepCount == 0
+                ? "Hibernate"
+                : "Hibernate " + willSleepCount + (willSleepCount == 1 ? " app" : " apps"));
+        if (PrivAccess.MODE_NOROOT.equals(PrivAccess.mode(this))) {
+            tvActionNote.setText(PrivAccess.accessibilityEnabled(this)
+                    ? "No root mode: your screen will flip through Settings "
+                            + "pages while apps are put to sleep."
+                    : "No root mode needs its accessibility helper turned on.");
+        } else {
+            tvActionNote.setText(PrivAccess.isSetUp(this)
+                    ? "Slept apps stay asleep until you open them again."
+                    : "Sleeping apps needs a way in first — Root, Shizuku, "
+                            + "or No root.");
+        }
+        updateMascotMood();
+    }
+
+    private void updateMascotMood() {
+        if (mascot == null || hibernating) return;
+        List<String> targets = SleepLogic.willSleep(allPkgsInOrder(),
+                AppState.marked(this), AppState.safe(this), stoppedPkgs(),
+                getPackageName());
+        // Bo naps when nothing is marked, nothing is
+        // recommended, and something is already asleep.
+        boolean quiet = recommendedCount == 0
+                && (hibernatedCount > 0 || !AppState.sleptAtMap(this).isEmpty());
+        if (targets.isEmpty() && quiet) {
+            mascot.setMood(BoMascotView.Mood.SLEEPY);
+        } else {
+            mascot.setMood(BoMascotView.Mood.IDLE);
+        }
+    }
+
+    /** One app row: icon, name, its state chip and honest
+     *  line, and — for apps that can sleep — the iOS switch
+     *  that marks them. Hibernated apps are already asleep, so
+     *  they get no switch; Safe apps keep their own look in
+     *  the Safe list. */
+    private View appRow(final AppEntry e, boolean isSafe) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundResource(R.drawable.card_bg);
+        row.setElevation(dp(2));
+        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(8);
+        row.setLayoutParams(rowLp);
+
+        ImageView icon = new ImageView(this);
+        if (e.icon != null) icon.setImageDrawable(e.icon);
+        icon.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
+        row.addView(icon);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textsLp.leftMargin = dp(12);
+        textsLp.rightMargin = dp(10);
+        texts.setLayoutParams(textsLp);
+        texts.addView(text(e.name, 15, R.attr.appInk, false));
+        if (isSafe) {
+            texts.addView(text("Safe — never slept", 13, R.attr.appInkSoft, false));
+        } else {
+            LinearLayout strip = new LinearLayout(this);
+            strip.setOrientation(LinearLayout.HORIZONTAL);
+            strip.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams stripLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            stripLp.topMargin = dp(4);
+            strip.setLayoutParams(stripLp);
+            View chip = stateChip(e.state);
+            if (chip != null) strip.addView(chip);
+            if (!e.infoLine.isEmpty()) {
+                TextView info = text(e.infoLine, 13, R.attr.appInkSoft, false);
+                LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (chip != null) infoLp.leftMargin = dp(8);
+                info.setLayoutParams(infoLp);
+                strip.addView(info);
+            }
+            if (strip.getChildCount() > 0) texts.addView(strip);
+        }
+        row.addView(texts);
+
+        if (isSafe) {
+            TextView chip = text("Safe", 12, R.attr.appAccent, true);
+            chip.setBackgroundResource(R.drawable.pill_highlight);
+            chip.setPadding(dp(10), dp(5), dp(10), dp(5));
+            row.addView(chip);
+        } else if (!e.stopped) {
+            Switch sw = new Switch(this);
+            sw.setShowText(false);
+            sw.setTrackResource(R.drawable.switch_track);
+            sw.setThumbResource(R.drawable.switch_thumb);
+            sw.setChecked(AppState.marked(this).contains(e.pkg));
+            sw.setOnCheckedChangeListener((button, checked) -> {
+                Set<String> marked = AppState.marked(this);
+                if (checked) {
+                    marked.add(e.pkg);
+                } else {
+                    marked.remove(e.pkg);
+                }
+                AppState.setMarked(this, marked);
+                renderAppList();
+            });
+            row.addView(sw);
+        }
+
+        row.setOnLongClickListener(v -> {
+            showAppActions(e, isSafe);
+            return true;
+        });
+        UiAnim.pressable(row);
+        return row;
+    }
+
+    /** The small state label on an app row, in family colours
+     *  (amber for Recommended, grey for No need, green with a
+     *  drawn moon for Hibernated) — or null when the app has
+     *  no label, because this phone offered no honest signal.
+     *  Drawn shapes only; no emoji anywhere. */
+    private View stateChip(int state) {
+        String label;
+        int bg, ink;
+        switch (state) {
+            case AppClassifier.RECOMMENDED:
+                label = "Recommended";
+                bg = R.drawable.chip_recommended;
+                ink = R.attr.appWarnInk;
+                break;
+            case AppClassifier.NO_NEED:
+                label = "No need";
+                bg = R.drawable.chip_noneed;
+                ink = R.attr.appInkSoft;
+                break;
+            case AppClassifier.HIBERNATED:
+                label = "Hibernated";
+                bg = R.drawable.chip_hibernated;
+                ink = R.attr.appGood;
+                break;
+            default:
+                return null;
+        }
+        LinearLayout chip = new LinearLayout(this);
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setBackgroundResource(bg);
+        chip.setPadding(dp(8), dp(3), dp(8), dp(3));
+        if (state == AppClassifier.HIBERNATED) {
+            ImageView moon = new ImageView(this);
+            moon.setImageResource(R.drawable.ic_moon_badge);
+            moon.setColorFilter(colorAttr(R.attr.appGood));
+            LinearLayout.LayoutParams moonLp = new LinearLayout.LayoutParams(dp(11), dp(11));
+            moonLp.rightMargin = dp(4);
+            moon.setLayoutParams(moonLp);
+            chip.addView(moon);
+        }
+        chip.addView(text(label, 11, ink, true));
+        return chip;
+    }
+
+    private void showAppActions(final AppEntry e, boolean isSafe) {
+        List<String> items = new ArrayList<>();
+        // A hibernated app is already stopped — there is
+        // nothing to kill. Opening it is how it wakes.
+        if (!isSafe && !e.stopped) items.add("Kill — stop and remove from Recents");
+        items.add(isSafe ? "Take off the Safe list" : "Mark as Safe");
+        if (!isSafe) items.add("Open the app");
+        String[] labels = items.toArray(new String[0]);
+        new AlertDialog.Builder(this)
+                .setTitle(e.name)
+                .setItems(labels, (dialog, which) -> {
+                    String picked = labels[which];
+                    if (picked.startsWith("Kill")) {
+                        onKillTapped(e);
+                    } else if (picked.startsWith("Mark")) {
+                        Set<String> safe = AppState.safe(this);
+                        safe.add(e.pkg);
+                        AppState.setSafe(this, safe);
+                        Set<String> marked = AppState.marked(this);
+                        marked.remove(e.pkg);
+                        AppState.setMarked(this, marked);
+                        renderAppList();
+                    } else if (picked.startsWith("Take off")) {
+                        Set<String> safe = AppState.safe(this);
+                        safe.remove(e.pkg);
+                        AppState.setSafe(this, safe);
+                        renderAppList();
+                    } else if (picked.startsWith("Open")) {
+                        openApp(e.pkg);
+                    }
+                })
+                .show();
+    }
+
+    private void openApp(String pkg) {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (launch == null) {
+            toast("That app cannot be opened from here.");
+            return;
+        }
+        AppState.forgetSlept(this, pkg);
+        try {
+            startActivity(launch);
+        } catch (Exception e) {
+            toast("That app could not be opened.");
+        }
+    }
+
+    private void onSelectAllTapped() {
+        Set<String> marked = AppState.marked(this);
+        Set<String> safe = AppState.safe(this);
+        boolean all = SleepLogic.allSelected(allPkgsInOrder(), marked, safe,
+                stoppedPkgs(), getPackageName());
+        if (all) {
+            marked.clear();
+        } else {
+            for (AppEntry e : apps) {
+                if (!safe.contains(e.pkg) && !e.stopped) marked.add(e.pkg);
+            }
+        }
+        AppState.setMarked(this, marked);
+        renderAppList();
+    }
+
+    // ==================================================================
+    // Hibernate + Kill
+    // ==================================================================
+
+    private List<String> pendingTargets;
+
+    private void onHibernateTapped() {
+        if (hibernating) return;
+        List<String> targets = SleepLogic.willSleep(allPkgsInOrder(),
+                AppState.marked(this), AppState.safe(this), stoppedPkgs(),
+                getPackageName());
+        if (targets.isEmpty()) {
+            toast("Mark at least one app first.");
+            return;
+        }
+        if (!PrivAccess.isSetUp(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("One more step")
+                    .setMessage("Putting apps to sleep needs a way in: Root, "
+                            + "Shizuku, or No root. Set one up first — it only "
+                            + "takes a moment.")
+                    .setPositiveButton("Set up access",
+                            (d, w) -> openAccess(false))
+                    .setNegativeButton("Not now", null)
+                    .show();
+            return;
+        }
+        if (PrivAccess.MODE_NOROOT.equals(PrivAccess.mode(this))) {
+            startNoRootFlow(targets, "hibernate");
+            return;
+        }
+        if (!AppState.hibernateWarned(this)) {
+            pendingTargets = targets;
+            new AlertDialog.Builder(this)
+                    .setTitle("Before the first sleep")
+                    .setMessage("Apps you put to sleep stop completely. Their "
+                            + "messages, alarms and updates pause until you open "
+                            + "them again.\n\nSafe apps are never slept, and you "
+                            + "can wake any app just by opening it.")
+                    .setPositiveButton("Sleep them", (d, w) -> {
+                        AppState.markHibernateWarned(this);
+                        runHibernate(pendingTargets);
+                        pendingTargets = null;
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        runHibernate(targets);
+    }
+
+    private void runHibernate(final List<String> targets) {
+        hibernating = true;
+        btnHibernate.setEnabled(false);
+        btnHibernate.setText("Sleeping…");
+        if (mascot != null) mascot.setMood(BoMascotView.Mood.WORKING);
+        final Context app = getApplicationContext();
+        final Map<String, String> names = new HashMap<>();
+        for (String pkg : targets) {
+            AppEntry e = byPkg.get(pkg);
+            names.put(pkg, e != null ? e.name : pkg);
+        }
+        runBg(() -> {
+            List<HibernateEngine.Outcome> outcomes;
+            String failure = null;
+            try {
+                PrivBackend backend = PrivAccess.backend(app);
+                outcomes = HibernateEngine.hibernate(app, backend, targets);
+            } catch (Exception e) {
+                outcomes = null;
+                failure = e.getMessage();
+                PrivAccess.invalidate();
+            }
+            final List<HibernateEngine.Outcome> done = outcomes;
+            final String failed = failure;
+            ui.post(() -> {
+                hibernating = false;
+                btnHibernate.setEnabled(true);
+                if (done == null) {
+                    if (mascot != null) mascot.setMood(BoMascotView.Mood.ERROR);
+                    new AlertDialog.Builder(this)
+                            .setTitle("Sleeping did not start")
+                            .setMessage(failed == null
+                                    ? "The helper could not be reached." : failed)
+                            .setPositiveButton("Set up access",
+                                    (d, w) -> openAccess(false))
+                            .setNegativeButton("Close", null)
+                            .show();
+                } else {
+                    // Slept apps leave the selection — they are
+                    // asleep now. Apps that could not be stopped
+                    // stay marked, ready to try again.
+                    Set<String> marked = AppState.marked(this);
+                    boolean changed = false;
+                    for (HibernateEngine.Outcome o : done) {
+                        if (o.slept) changed |= marked.remove(o.pkg);
+                    }
+                    if (changed) AppState.setMarked(this, marked);
+                    if (mascot != null) mascot.setMood(BoMascotView.Mood.DONE);
+                    new AlertDialog.Builder(this)
+                            .setTitle("Done")
+                            .setMessage(HibernateEngine.summary(done, names)
+                                    + ".\n\nSlept apps wake when you open them.")
+                            .setPositiveButton("OK", null)
+                            .show();
+                }
+                renderAppList();
+            });
+        }, "ktaskzj-hibernate");
+    }
+
+    private void onKillTapped(final AppEntry e) {
+        if (hibernating) return;
+        if (!PrivAccess.isSetUp(this)) {
+            toast("Killing an app needs a way in first.");
+            openAccess(false);
+            return;
+        }
+        if (PrivAccess.MODE_NOROOT.equals(PrivAccess.mode(this))) {
+            // No root mode can force-stop, but Recents is beyond
+            // it — say so before, not after.
+            new AlertDialog.Builder(this)
+                    .setTitle("Kill " + e.name + "?")
+                    .setMessage("In No root mode, Kill can only force-stop "
+                            + e.name + " — taking an app out of Recents needs "
+                            + "Root or Shizuku. It wakes when you open it again.")
+                    .setPositiveButton("Kill", (d, w) -> {
+                        List<String> one = new ArrayList<>();
+                        one.add(e.pkg);
+                        startNoRootFlow(one, "kill");
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Kill " + e.name + "?")
+                .setMessage("This stops " + e.name + " completely and takes it out "
+                        + "of your Recents screen. It wakes when you open it again.")
+                .setPositiveButton("Kill", (d, w) -> runKill(e))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void runKill(final AppEntry e) {
+        hibernating = true;
+        if (mascot != null) mascot.setMood(BoMascotView.Mood.WORKING);
+        final Context app = getApplicationContext();
+        runBg(() -> {
+            HibernateEngine.Outcome outcome = null;
+            String failure = null;
+            try {
+                PrivBackend backend = PrivAccess.backend(app);
+                outcome = HibernateEngine.kill(app, backend, e.pkg);
+            } catch (Exception ex) {
+                failure = ex.getMessage();
+                PrivAccess.invalidate();
+            }
+            final HibernateEngine.Outcome done = outcome;
+            final String failed = failure;
+            ui.post(() -> {
+                hibernating = false;
+                if (done == null) {
+                    if (mascot != null) mascot.setMood(BoMascotView.Mood.ERROR);
+                    toast(failed == null ? "The helper could not be reached." : failed);
+                } else if (!done.slept) {
+                    if (mascot != null) mascot.setMood(BoMascotView.Mood.ERROR);
+                    toast(e.name + " could not be stopped"
+                            + (done.note.isEmpty() ? "" : " — " + done.note));
+                } else {
+                    // A killed app leaves the selection too.
+                    Set<String> marked = AppState.marked(this);
+                    if (marked.remove(e.pkg)) AppState.setMarked(this, marked);
+                    if (mascot != null) mascot.setMood(BoMascotView.Mood.DONE);
+                    toast(done.outOfRecents
+                            ? e.name + " was killed and left Recents."
+                            : e.name + " is asleep. Recents could not be cleared "
+                                    + "on this phone.");
+                }
+                renderAppList();
+            });
+        }, "ktaskzj-kill");
+    }
+
+    // ==================================================================
+    // No root runs (driven by the accessibility helper)
+    // ==================================================================
+
+    /**
+     * The gate before any No root run: the helper must be on,
+     * and the warnings must have been accepted — the general
+     * one (slept apps pause) and the No root one (the screen
+     * flips through Settings pages by itself). Then the run
+     * starts and the progress overlay watches it.
+     */
+    private void startNoRootFlow(final List<String> targets, final String type) {
+        if (NoRootRun.isActive()) {
+            toast("A sleep run is already going.");
+            return;
+        }
+        if (!PrivAccess.accessibilityEnabled(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Turn on the sleep helper")
+                    .setMessage("No root mode needs K-Task ZJ's accessibility "
+                            + "helper: it is what taps Force stop on each app's "
+                            + "settings page for you. Android only lets you turn "
+                            + "it on yourself, in the system settings.")
+                    .setPositiveButton("How to turn it on",
+                            (d, w) -> showTutorial(TUT_NOROOT, null))
+                    .setNegativeButton("Not now", null)
+                    .show();
+            return;
+        }
+        if (!AppState.hibernateWarned(this) || !AppState.noRootWarned(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Before the first sleep")
+                    .setMessage("Apps you put to sleep stop completely. Their "
+                            + "messages, alarms and updates pause until you open "
+                            + "them again.\n\nSafe apps are never slept, and you "
+                            + "can wake any app just by opening it.\n\n"
+                            + "No root mode works by opening each app's Settings "
+                            + "page and tapping Force stop for you. Your screen "
+                            + "will flip through Settings pages while this works. "
+                            + "Please don't touch your phone until it finishes.")
+                    .setPositiveButton("Sleep them", (d, w) -> {
+                        AppState.markHibernateWarned(this);
+                        AppState.markNoRootWarned(this);
+                        startNoRootRun(targets, type);
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        startNoRootRun(targets, type);
+    }
+
+    private void startNoRootRun(List<String> targets, String type) {
+        Map<String, String> names = new HashMap<>();
+        for (String pkg : targets) {
+            AppEntry e = byPkg.get(pkg);
+            names.put(pkg, e != null ? e.name : pkg);
+        }
+        NoRootRun.begin(type, targets, names);
+        noRootFinishRendered = false;
+        progressOverlayDismissed = false;
+        showOverlay(overlayProgress);
+        syncNoRootUi();
+        if (!SleepAccessibilityService.kick()) {
+            NoRootRun.finish();
+            NoRootRun.markSummaryShown();
+            hideOverlays();
+            toast("The sleep helper is not answering. Turn it off and on "
+                    + "again in Accessibility settings.");
+        }
+    }
+
+    /** Keeps the progress overlay honest while a run goes, and
+     *  shows the summary once when it ends. Called by the poll
+     *  and on resume — the run itself happens behind Settings
+     *  pages, so this screen mostly catches up. */
+    private void syncNoRootUi() {
+        if (NoRootRun.isActive()) {
+            boolean otherScreen = overlayIntro.getVisibility() == View.VISIBLE
+                    || subScreen != SUB_NONE;
+            if (!otherScreen && !progressOverlayDismissed
+                    && overlayProgress.getVisibility() != View.VISIBLE) {
+                showOverlay(overlayProgress);
+            }
+            if (overlayProgress.getVisibility() == View.VISIBLE) {
+                tvProgressLine.setText(NoRootRun.progressLine());
+                pbRunProgress.setMax(Math.max(1, NoRootRun.total()));
+                pbRunProgress.setProgress(NoRootRun.doneCount());
+            }
+            return;
+        }
+        if (NoRootRun.summaryPending()) {
+            if (overlayProgress.getVisibility() == View.VISIBLE) hideOverlays();
+            if (!noRootFinishRendered) {
+                noRootFinishRendered = true;
+                renderAppList();
+            }
+            maybeShowNoRootSummary();
+        } else if (overlayProgress.getVisibility() == View.VISIBLE) {
+            hideOverlays();
+        }
+    }
+
+    private void maybeShowNoRootSummary() {
+        if (noRootSummaryDialog != null && noRootSummaryDialog.isShowing()) return;
+        if (!activityStarted || isFinishing()) return;
+        if (overlayIntro.getVisibility() == View.VISIBLE
+                || subScreen != SUB_NONE) {
+            return; // the poll will try again once these are gone
+        }
+        // Marked before it goes up, so nothing can show it twice.
+        NoRootRun.markSummaryShown();
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(NoRootRun.stoppedEarly() ? "Stopped" : "Done")
+                .setMessage(NoRootRun.summary()
+                        + ".\n\nSlept apps wake when you open them.")
+                .setPositiveButton("OK", null)
+                .create();
+        dialog.setOnDismissListener(d -> {
+            if (noRootSummaryDialog == dialog) noRootSummaryDialog = null;
+        });
+        noRootSummaryDialog = dialog;
+        dialog.show();
+    }
+
+    // ==================================================================
+    // Access page
+    // ==================================================================
+
+    private void refreshAccessPage() {
+        Boolean root = PrivAccess.rootKnown(this);
+        String mode = PrivAccess.mode(this);
+        if (PrivAccess.MODE_ROOT.equals(mode)) {
+            tvRootStatus.setText("In use");
+        } else if (root == null) {
+            tvRootStatus.setText("Not checked yet");
+        } else {
+            tvRootStatus.setText(root ? "Available" : "Not found on this phone");
+        }
+        if (PrivAccess.MODE_NOROOT.equals(mode)) {
+            tvNoRootStatus.setText("In use");
+        } else {
+            tvNoRootStatus.setText(PrivAccess.accessibilityEnabled(this)
+                    ? "Ready" : "Needs the accessibility helper on");
+        }
+        PrivAccess.ShizukuStatus cached = PrivAccess.shizukuStatusCached();
+        tvShizukuStatus.setText(shizukuStatusText(cached, mode));
+        final Context app = getApplicationContext();
+        runBg(() -> {
+            PrivAccess.ShizukuStatus live = PrivAccess.shizukuStatus(app);
+            ui.post(() -> tvShizukuStatus.setText(shizukuStatusText(live, PrivAccess.mode(this))));
+        }, "ktaskzj-shizuku-status");
+    }
+
+    private String shizukuStatusText(PrivAccess.ShizukuStatus status, String mode) {
+        if (PrivAccess.MODE_SHIZUKU.equals(mode)) return "In use";
+        if (status == null) return "Checking…";
+        switch (status) {
+            case NOT_INSTALLED: return "Not installed";
+            case NOT_RUNNING: return "Installed · not running";
+            case NEEDS_PERMISSION: return "Needs permission";
+            case READY: return "Available";
+            default: return "";
+        }
+    }
+
+    private void onUseNoRootTapped() {
+        PrivAccess.setMode(this, PrivAccess.MODE_NOROOT);
+        refreshAccessPage();
+        refreshSettings();
+        renderAppList();
+        if (PrivAccess.accessibilityEnabled(this)) {
+            toast("No root mode is ready.");
+        } else {
+            showTutorial(TUT_NOROOT, "No root mode is picked — one thing is left: "
+                    + "turn on the sleep helper. The steps below do it.");
+        }
+    }
+
+    private void openAccessibilitySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        } catch (Exception e) {
+            toast("Accessibility settings could not be opened.");
+        }
+    }
+
+    private void onUseRootTapped() {
+        toast("Checking for root…");
+        final Context app = getApplicationContext();
+        runBg(() -> {
+            boolean ok = PrivAccess.detectRoot(app);
+            ui.post(() -> {
+                if (ok) {
+                    PrivAccess.setMode(this, PrivAccess.MODE_ROOT);
+                    toast("Root is ready.");
+                    refreshAccessPage();
+                    refreshSettings();
+                    renderAppList();
+                } else {
+                    showTutorial(TUT_ROOT, "Root was not found on this phone. If it is "
+                            + "rooted, tap Try root now and allow the prompt.");
+                }
+            });
+        }, "ktaskzj-detect-root");
+    }
+
+    private void onUseShizukuTapped() {
+        final Context app = getApplicationContext();
+        runBg(() -> {
+            PrivAccess.ShizukuStatus status = PrivAccess.shizukuStatus(app);
+            ui.post(() -> {
+                switch (status) {
+                    case READY:
+                        PrivAccess.setMode(this, PrivAccess.MODE_SHIZUKU);
+                        toast("Shizuku is ready.");
+                        refreshAccessPage();
+                        refreshSettings();
+                        renderAppList();
+                        break;
+                    case NEEDS_PERMISSION:
+                        try {
+                            Shizuku.requestPermission(SHIZUKU_REQUEST_CODE);
+                        } catch (Exception e) {
+                            showTutorial(TUT_SHIZUKU, "Shizuku did not answer. Open the "
+                                    + "Shizuku app, start it, then try again.");
+                        }
+                        break;
+                    case NOT_RUNNING:
+                        showTutorial(TUT_SHIZUKU, "Shizuku is installed, but it is not "
+                                + "started yet. The steps below start it.");
+                        break;
+                    case NOT_INSTALLED:
+                    default:
+                        showTutorial(TUT_SHIZUKU, "Shizuku is not installed yet. Step 1 "
+                                + "shows how to get it.");
+                        break;
+                }
+            });
+        }, "ktaskzj-shizuku-use");
+    }
+
+    // ==================================================================
+    // Settings
+    // ==================================================================
+
+    private void refreshSettings() {
+        String mode = PrivAccess.mode(this);
+        tvAccessMode.setText("Way in: " + PrivAccess.modeName(mode));
+        boolean auto = AppState.autoSleep(this);
+        if (swAutoSleep.isChecked() != auto) {
+            swAutoSleep.setChecked(auto);
+        }
+        if (PrivAccess.MODE_NOROOT.equals(mode)) {
+            tvAutoSleepNote.setText("Auto-sleep cannot run in No root mode — "
+                    + "sleeping apps that way needs the screen on and unlocked.");
+        } else {
+            tvAutoSleepNote.setText(!PrivAccess.isSetUp(this)
+                    ? "Needs a way in set up first — until then, auto-sleep "
+                            + "cannot run."
+                    : "A small notification stays while this is on, so Android "
+                            + "lets the guard keep listening.");
+        }
+        long lastAutoWhen = AppState.lastAutoSleepWhen(this);
+        if (lastAutoWhen > 0) {
+            tvLastAutoSleep.setVisibility(View.VISIBLE);
+            tvLastAutoSleep.setText("Last auto-sleep: "
+                    + Friendly.formatWhen(lastAutoWhen) + " · "
+                    + AppState.lastAutoSleepResult(this));
+        } else {
+            tvLastAutoSleep.setVisibility(View.GONE);
+        }
+        int appearance = AppState.appearance(this);
+        for (int i = 0; i < 3; i++) {
+            boolean on = i == appearance;
+            segLabels[i].setBackgroundResource(on ? R.drawable.seg_selected : 0);
+            segLabels[i].setTypeface(Typeface.DEFAULT, on ? Typeface.BOLD : Typeface.NORMAL);
+        }
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            tvAboutVersion.setText("Version " + info.versionName);
+        } catch (Exception e) {
+            tvAboutVersion.setText("");
+        }
+    }
+
+    // ==================================================================
+    // System settings intents
+    // ==================================================================
+
+    private void openUsageAccessSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+        } catch (Exception e) {
+            toast("Usage access settings could not be opened.");
+        }
+    }
+
+    private void openBatterySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        } catch (Exception e) {
+            toast("Battery settings could not be opened.");
+        }
+    }
+
+    private void requestIgnoreBatteryOptimizations() {
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            toast("K-Task ZJ already runs without battery limits.");
+            return;
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            openBatterySettings();
+        }
+    }
+
+    // ==================================================================
+    // Updates (see UpdateChecker)
+    // ==================================================================
+
+    private void refreshUpdateCard() {
+        if (updateDownloading) {
+            updateCard.setVisibility(View.VISIBLE);
+            return;
+        }
+        UpdateChecker.Entry e = UpdateChecker.pendingUpdate(this);
+        updateEntry = e;
+        if (e == null) {
+            updateCard.setVisibility(View.GONE);
+            return;
+        }
+        tvUpdateTitle.setText(updateCardTitle(e));
+        boolean hasNews = e.whatsNew != null && !e.whatsNew.trim().isEmpty();
+        tvUpdateWhatsNew.setVisibility(hasNews ? View.VISIBLE : View.GONE);
+        if (hasNews) tvUpdateWhatsNew.setText(e.whatsNew);
+        updateCard.setVisibility(View.VISIBLE);
+    }
+
+    private String updateCardTitle(UpdateChecker.Entry e) {
+        if (e.versionName != null && !e.versionName.trim().isEmpty()) {
+            return "Update found — K-Task ZJ v" + e.versionName;
+        }
+        return "Update found — a newer K-Task ZJ";
+    }
+
+    private void onUpdateInstallTapped() {
+        final UpdateChecker.Entry e = updateEntry;
+        if (e == null || updateDownloading) return;
+        if (e.downloadUrl == null || e.downloadUrl.trim().isEmpty()) {
+            if (!UpdateChecker.openHub(this)) {
+                toast("Get the update from ZiiJhay Hub");
+            }
+            return;
+        }
+        updateDownloading = true;
+        btnUpdateInstall.setEnabled(false);
+        btnUpdateInstall.setText("Downloading…");
+        btnUpdateSkip.setVisibility(View.GONE);
+        pbUpdateDownload.setVisibility(View.VISIBLE);
+        pbUpdateDownload.setIndeterminate(true);
+        tvUpdateStatus.setVisibility(View.VISIBLE);
+        tvUpdateStatus.setText("Downloading…");
+        UpdateChecker.downloadAndInstall(this, e, new UpdateChecker.Progress() {
+            @Override
+            public void onProgress(long done, long total) {
+                if (total > 0) {
+                    int pct = (int) Math.min(100, done * 100 / total);
+                    pbUpdateDownload.setIndeterminate(false);
+                    pbUpdateDownload.setProgress(pct);
+                    tvUpdateStatus.setText("Downloading… " + pct + "%  ("
+                            + Friendly.formatBytes(done) + " of "
+                            + Friendly.formatBytes(total) + ")");
+                } else {
+                    pbUpdateDownload.setIndeterminate(true);
+                    tvUpdateStatus.setText("Downloading… " + Friendly.formatBytes(done));
+                }
+            }
+
+            @Override
+            public void onFailed(String message) {
+                finishUpdateDownload();
+                toast(message);
+            }
+
+            @Override
+            public void onInstallLaunched() {
+                finishUpdateDownload();
+            }
+        });
+    }
+
+    private void finishUpdateDownload() {
+        updateDownloading = false;
+        btnUpdateInstall.setEnabled(true);
+        btnUpdateInstall.setText("Download and install");
+        btnUpdateSkip.setVisibility(View.VISIBLE);
+        pbUpdateDownload.setVisibility(View.GONE);
+        tvUpdateStatus.setVisibility(View.GONE);
+        refreshUpdateCard();
+    }
+
+    /** Pops the announcement up if a found update is waiting:
+     *  at most once per version, and never over a running
+     *  hibernate (then it waits for the next calm moment). */
+    private boolean maybeShowUpdatePopup() {
+        if (updateDialog != null && updateDialog.isShowing()) return true;
+        UpdateChecker.Entry e = UpdateChecker.pendingUpdate(this);
+        if (e == null) return false;
+        if (UpdateChecker.popupShown(this, e.versionCode)) return false;
+        if (!activityStarted || isFinishing()) return false;
+        if (hibernating) return false;
+        if (overlayIntro.getVisibility() == View.VISIBLE) return false;
+        showUpdatePopup(e);
+        return true;
+    }
+
+    private void showUpdatePopup(final UpdateChecker.Entry e) {
+        // Marked before it goes up, so nothing can show it twice.
+        UpdateChecker.markPopupShown(this, e.versionCode);
+        updateEntry = e;
+
+        View content = getLayoutInflater().inflate(R.layout.dialog_update, null);
+        boolean hasNews = e.whatsNew != null && !e.whatsNew.trim().isEmpty();
+        content.findViewById(R.id.tvPopupWhatsNewLabel).setVisibility(
+                hasNews ? View.VISIBLE : View.GONE);
+        TextView whats = content.findViewById(R.id.tvPopupWhatsNew);
+        whats.setVisibility(hasNews ? View.VISIBLE : View.GONE);
+        if (hasNews) whats.setText(e.whatsNew);
+
+        String title = e.versionName != null && !e.versionName.trim().isEmpty()
+                ? "K-Task ZJ v" + e.versionName
+                : "K-Task ZJ update";
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Update found — " + title)
+                .setView(content)
+                .setPositiveButton("Update now", null)
+                .setNegativeButton("Later", null)
+                .create();
+        dialog.setOnDismissListener(d -> {
+            if (updateDialog == dialog) updateDialog = null;
+        });
+        updateDialog = dialog;
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                v -> onPopupUpdateNow(e, dialog, content));
+    }
+
+    private void onPopupUpdateNow(final UpdateChecker.Entry e, final AlertDialog dialog,
+                                  final View content) {
+        if (updateDownloading) return;
+        if (e.downloadUrl == null || e.downloadUrl.trim().isEmpty()) {
+            dialog.dismiss();
+            if (!UpdateChecker.openHub(this)) {
+                toast("Get the update from ZiiJhay Hub");
+            }
+            return;
+        }
+        updateDownloading = true;
+        final Button nowBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        final Button laterBtn = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+        nowBtn.setEnabled(false);
+        nowBtn.setText("Downloading…");
+        laterBtn.setEnabled(false);
+        dialog.setCancelable(false);
+        final ProgressBar bar = content.findViewById(R.id.pbPopupDownload);
+        final TextView status = content.findViewById(R.id.tvPopupStatus);
+        bar.setVisibility(View.VISIBLE);
+        bar.setIndeterminate(true);
+        status.setVisibility(View.VISIBLE);
+        status.setText("Downloading…");
+        refreshUpdateCard();
+        UpdateChecker.downloadAndInstall(this, e, new UpdateChecker.Progress() {
+            @Override
+            public void onProgress(long done, long total) {
+                if (total > 0) {
+                    int pct = (int) Math.min(100, done * 100 / total);
+                    bar.setIndeterminate(false);
+                    bar.setProgress(pct);
+                    status.setText("Downloading… " + pct + "%  ("
+                            + Friendly.formatBytes(done) + " of "
+                            + Friendly.formatBytes(total) + ")");
+                } else {
+                    bar.setIndeterminate(true);
+                    status.setText("Downloading… " + Friendly.formatBytes(done));
+                }
+            }
+
+            @Override
+            public void onFailed(String message) {
+                finishUpdateDownload();
+                bar.setVisibility(View.GONE);
+                status.setVisibility(View.VISIBLE);
+                status.setText(message);
+                nowBtn.setEnabled(true);
+                nowBtn.setText("Update now");
+                laterBtn.setEnabled(true);
+                dialog.setCancelable(true);
+            }
+
+            @Override
+            public void onInstallLaunched() {
+                dialog.dismiss();
+                finishUpdateDownload();
+            }
+        });
+    }
+
+    /** Settings → "Check for updates": a check right now, the
+     *  daily limit aside. */
+    private void onCheckUpdatesTapped() {
+        btnCheckUpdates.setEnabled(false);
+        btnCheckUpdates.setText("Checking…");
+        tvCheckUpdatesStatus.setText("");
+        UpdateChecker.checkNow(this, result -> {
+            btnCheckUpdates.setEnabled(true);
+            btnCheckUpdates.setText("Check for updates");
+            if (result == UpdateChecker.RESULT_FOUND) {
+                refreshUpdateCard();
+                if (!maybeShowUpdatePopup()) {
+                    UpdateChecker.Entry e = UpdateChecker.pendingUpdate(this);
+                    if (e != null) toast(updateCardTitle(e));
+                }
+                tvCheckUpdatesStatus.setText("");
+            } else if (result == UpdateChecker.RESULT_UP_TO_DATE) {
+                refreshUpdateCard();
+                tvCheckUpdatesStatus.setText("You have the latest version.");
+            } else {
+                tvCheckUpdatesStatus.setText(
+                        "Could not check for updates. Check your connection and try again.");
+            }
+        });
+    }
+}
