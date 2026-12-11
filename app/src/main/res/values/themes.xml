@@ -3,7 +3,7 @@
 
     <!-- iOS style (light): grouped background #F2F2F7, white cards,
          iOS blue accent, Inter type. -->
-    <style name="Theme.KTaskZJ.Light" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.KTask.Light" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">@font/inter_family</item>
         <item name="android:colorBackground">#F2F2F7</item>
         <item name="android:windowBackground">#F2F2F7</item>
@@ -32,7 +32,7 @@
     </style>
 
     <!-- iOS style (dark): true black, #1C1C1E cards, iOS blue accent. -->
-    <style name="Theme.KTaskZJ.Dark" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.KTask.Dark" parent="android:Theme.Material.NoActionBar">
         <item name="android:fontFamily">@font/inter_family</item>
         <item name="android:colorBackground">#000000</item>
         <item name="android:windowBackground">#000000</item>

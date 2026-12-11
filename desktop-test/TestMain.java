@@ -22,7 +22,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Desktop proof for K-Task ZJ's core logic:
+ * Desktop proof for K-Task's core logic:
  *
  *   - SleepLogic: who will sleep, Select all vs Clear.
  *   - AppClassifier: the three labels — the stopped flag wins,

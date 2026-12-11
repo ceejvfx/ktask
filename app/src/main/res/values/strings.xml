@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Shown by Android on the system's Accessibility settings
-         page, under K-Task ZJ's helper. -->
-    <string name="accessibility_service_label">K-Task ZJ sleep helper</string>
-    <string name="accessibility_service_description">Lets K-Task ZJ put apps to sleep without root: when you start a sleep run, it opens each app\'s settings page and taps Force stop for you, one app at a time. It does nothing at any other time.</string>
+         page, under K-Task's helper. -->
+    <string name="accessibility_service_label">K-Task sleep helper</string>
+    <string name="accessibility_service_description">Lets K-Task put apps to sleep without root: when you start a sleep run, it opens each app\'s settings page and taps Force stop for you, one app at a time. It does nothing at any other time.</string>
 </resources>

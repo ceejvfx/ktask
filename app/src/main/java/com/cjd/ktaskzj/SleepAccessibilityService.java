@@ -480,7 +480,7 @@ public class SleepAccessibilityService extends AccessibilityService {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_sleep)
-                .setContentTitle("K-Task ZJ — No root mode")
+                .setContentTitle("K-Task — No root mode")
                 .setContentText(NoRootRun.progressLine())
                 .setContentIntent(openPending)
                 .setOngoing(true)

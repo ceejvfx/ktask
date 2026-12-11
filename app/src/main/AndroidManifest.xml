@@ -22,13 +22,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Used only to ASK the system to leave K-Task ZJ alone in
+    <!-- Used only to ASK the system to leave K-Task alone in
          the battery settings, so the screen-off guard is not put
          to sleep itself. The user decides on the system screen. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Lets the update check (see UpdateChecker) read the shared
          CJVFX catalogue and, when the user taps "Download and
-         install" on the update card, download the newer K-Task ZJ.
+         install" on the update card, download the newer K-Task.
          Nothing is downloaded in the background beyond the
          once-a-day catalogue read, and only while the phone is
          online. -->
@@ -42,10 +42,10 @@
         android:allowBackup="true"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="K-Task ZJ"
+        android:label="K-Task"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.KTaskZJ.Light">
+        android:theme="@style/Theme.KTask.Light">
 
         <activity
             android:name=".MainActivity"

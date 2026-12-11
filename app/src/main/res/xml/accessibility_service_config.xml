@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- K-Task ZJ's accessibility helper (No root mode). It only
+<!-- K-Task's accessibility helper (No root mode). It only
      listens while a sleep run the user started is going, and
      only ever looks for the Force stop button and its
      confirmation on app settings pages. -->

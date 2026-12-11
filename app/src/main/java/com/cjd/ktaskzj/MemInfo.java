@@ -6,7 +6,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Reads the one part of `dumpsys meminfo` K-Task ZJ needs: the
+ * Reads the one part of `dumpsys meminfo` K-Task needs: the
  * "Total PSS by process" list near the top of its output. One
  * call through the Root / Shizuku helper answers two questions
  * for every app at once — is it running, and how much memory

@@ -44,7 +44,7 @@ import java.util.Set;
 import rikka.shizuku.Shizuku;
 
 /**
- * K-Task ZJ's one screen: two tabs (Apps, Settings) in the
+ * K-Task's one screen: two tabs (Apps, Settings) in the
  * family's iOS style, plus two full-screen overlays — the
  * first-run explanation and the No root run progress.
  *
@@ -293,7 +293,7 @@ public class MainActivity extends Activity {
                     & Configuration.UI_MODE_NIGHT_MASK;
             dark = night == Configuration.UI_MODE_NIGHT_YES;
         }
-        setTheme(dark ? R.style.Theme_KTaskZJ_Dark : R.style.Theme_KTaskZJ_Light);
+        setTheme(dark ? R.style.Theme_KTask_Dark : R.style.Theme_KTask_Light);
     }
 
     private int colorAttr(int attr) {
@@ -775,7 +775,7 @@ public class MainActivity extends Activity {
         pageApps = new LinearLayout(this);
         pageApps.setOrientation(LinearLayout.VERTICAL);
 
-        TextView title = text("K-Task ZJ", 34, R.attr.appInk, true);
+        TextView title = text("K-Task by CJVFX", 34, R.attr.appInk, true);
         pageApps.addView(title);
         TextView sub = text("Put apps to sleep. Save your battery.",
                 15, R.attr.appInkSoft, false);
@@ -876,7 +876,7 @@ public class MainActivity extends Activity {
         labelCard.addView(text("See which apps are worth sleeping",
                 16, R.attr.appInk, true));
         labelCard.addView(text("Every app can carry a label — Recommended, "
-                + "No need, or Hibernated. With Root or Shizuku, K-Task ZJ "
+                + "No need, or Hibernated. With Root or Shizuku, K-Task "
                 + "also shows how much memory each app is using. Without "
                 + "them, allow usage access and the labels work from each "
                 + "app's recent activity instead — the same labels, in "
@@ -981,7 +981,7 @@ public class MainActivity extends Activity {
 
         pageSettings.addView(sectionTitle("Access"));
         LinearLayout access = card();
-        access.addView(text("How K-Task ZJ puts apps to sleep", 16, R.attr.appInk, true));
+        access.addView(text("How K-Task puts apps to sleep", 16, R.attr.appInk, true));
         access.addView(text("Three ways in: Root, Shizuku, or No root.",
                 14, R.attr.appInkSoft, false));
         tvAccessMode = text("", 14, R.attr.appInk, true);
@@ -1032,10 +1032,10 @@ public class MainActivity extends Activity {
 
         pageSettings.addView(sectionTitle("Battery"));
         LinearLayout battery = card();
-        battery.addView(text("Let K-Task ZJ keep running", 16, R.attr.appInk, true));
+        battery.addView(text("Let K-Task keep running", 16, R.attr.appInk, true));
         battery.addView(text("Some phones stop apps in the background to save battery. "
                 + "If auto-sleep or the app list stops working when you leave the app, "
-                + "allow K-Task ZJ to run without battery limits.",
+                + "allow K-Task to run without battery limits.",
                 14, R.attr.appInkSoft, false));
         Button btnBattery = softButton("Open battery settings");
         btnBattery.setOnClickListener(v -> openBatterySettings());
@@ -1044,7 +1044,7 @@ public class MainActivity extends Activity {
 
         pageSettings.addView(sectionTitle("About"));
         LinearLayout about = card();
-        about.addView(text("K-Task ZJ", 16, R.attr.appInk, true));
+        about.addView(text("K-Task by CJVFX", 16, R.attr.appInk, true));
         tvAboutVersion = text("", 14, R.attr.appInkSoft, false);
         about.addView(tvAboutVersion);
         about.addView(text("Puts apps to sleep so they stop using your battery in the "
@@ -1086,7 +1086,7 @@ public class MainActivity extends Activity {
     private void buildIntroOverlay() {
         overlayIntro = overlayPage();
         LinearLayout c = overlayContent(overlayIntro);
-        c.addView(text("K-Task ZJ", 34, R.attr.appInk, true));
+        c.addView(text("K-Task by CJVFX", 34, R.attr.appInk, true));
         c.addView(text("Put apps to sleep. Save your battery.", 15, R.attr.appInkSoft, false));
         MiniMascotView bo = new MiniMascotView(this);
         LinearLayout.LayoutParams boLp = new LinearLayout.LayoutParams(dp(120), dp(120));
@@ -1097,7 +1097,7 @@ public class MainActivity extends Activity {
 
         LinearLayout how = card();
         how.addView(text("How it works", 16, R.attr.appInk, true));
-        how.addView(text("You pick the apps. When you tap Hibernate, K-Task ZJ "
+        how.addView(text("You pick the apps. When you tap Hibernate, K-Task "
                 + "force-stops them: they stop all background work and stay asleep "
                 + "until you open them again. A slept app's messages and alarms "
                 + "pause too — apps you need can be marked Safe, and Safe apps "
@@ -1109,7 +1109,7 @@ public class MainActivity extends Activity {
         needs.addView(text("Access — force-stopping other apps needs Root, the free "
                 + "Shizuku helper app, or No root mode, which taps Force stop on "
                 + "the apps' own settings pages through an accessibility helper "
-                + "you turn on yourself. Without one of them, K-Task ZJ can show "
+                + "you turn on yourself. Without one of them, K-Task can show "
                 + "your apps but cannot put them to sleep.\n\n"
                 + "Usage access — optional, and only for the labels each app "
                 + "carries (Recommended, No need, Hibernated): with it, the "
@@ -1123,15 +1123,15 @@ public class MainActivity extends Activity {
 
         LinearLayout battery = card();
         battery.addView(text("One phone setting", 16, R.attr.appInk, true));
-        battery.addView(text("Some phones put K-Task ZJ itself to sleep in the "
+        battery.addView(text("Some phones put K-Task itself to sleep in the "
                 + "background. If that happens, auto-sleep cannot run. You can allow "
-                + "K-Task ZJ to run without battery limits.", 14, R.attr.appInkSoft, false));
+                + "K-Task to run without battery limits.", 14, R.attr.appInkSoft, false));
         Button btnBatteryIntro = softButton("Allow without battery limits");
         btnBatteryIntro.setOnClickListener(v -> requestIgnoreBatteryOptimizations());
         battery.addView(btnBatteryIntro);
         c.addView(battery);
 
-        Button btnSkip = primaryButton("Start using K-Task ZJ");
+        Button btnSkip = primaryButton("Start using K-Task");
         btnSkip.setOnClickListener(v -> finishIntro());
         c.addView(btnSkip);
     }
@@ -1147,7 +1147,7 @@ public class MainActivity extends Activity {
         LinearLayout c = pageAccess;
         c.addView(backRow("Back", this::backFromAccess));
         c.addView(text("Access", 34, R.attr.appInk, true));
-        c.addView(text("How can K-Task ZJ put apps to sleep?", 17, R.attr.appInk, true));
+        c.addView(text("How can K-Task put apps to sleep?", 17, R.attr.appInk, true));
         c.addView(text("Android does not let a normal app stop other apps directly. "
                 + "Root and Shizuku can — and without either, the No root way goes "
                 + "through the apps' own settings pages. The three ways in are "
@@ -1192,7 +1192,7 @@ public class MainActivity extends Activity {
 
         LinearLayout noroot = card();
         noroot.addView(text("No root", 17, R.attr.appInk, true));
-        noroot.addView(text("No root and no Shizuku. K-Task ZJ opens each app's own "
+        noroot.addView(text("No root and no Shizuku. K-Task opens each app's own "
                 + "settings page and taps Force stop for you, one app at a time — "
                 + "the way Greenify works without root. It needs one helper turned "
                 + "on in the phone's Accessibility settings.", 14, R.attr.appInkSoft, false));
@@ -1247,12 +1247,12 @@ public class MainActivity extends Activity {
         if (kind == TUT_NOROOT) {
             tvTutorialTitle.setText("No root mode");
             tvTutorialBody.setText(
-                    "No root and no Shizuku? K-Task ZJ can still put apps to "
+                    "No root and no Shizuku? K-Task can still put apps to "
                     + "sleep — the way Greenify does it without root.\n\n"
                     + "It cannot stop apps directly, so it does what you would "
                     + "do by hand: it opens each app's own settings page and "
                     + "taps Force stop for you, one app at a time. For that, "
-                    + "Android needs you to turn on K-Task ZJ's accessibility "
+                    + "Android needs you to turn on K-Task's accessibility "
                     + "helper.\n\n"
                     + "The helper only runs during a sleep run you started. It "
                     + "looks for the Force stop button on settings pages and "
@@ -1260,7 +1260,7 @@ public class MainActivity extends Activity {
                     + "other time.\n\n"
                     + "1  Tap \u201COpen Accessibility settings\u201D below.\n\n"
                     + "2  Open \u201CInstalled apps\u201D (on some phones "
-                    + "\u201CInstalled services\u201D) and tap \u201CK-Task ZJ "
+                    + "\u201CInstalled services\u201D) and tap \u201CK-Task "
                     + "sleep helper\u201D.\n\n"
                     + "3  Turn it on. Android shows a strong warning for every "
                     + "accessibility app — read it, and allow if you agree.\n\n"
@@ -1275,7 +1275,7 @@ public class MainActivity extends Activity {
             tvTutorialTitle.setText("Set up Shizuku");
             tvTutorialBody.setText(
                     "Shizuku is a free helper app. While it is running, it lets "
-                    + "K-Task ZJ force-stop apps — no root needed. You only need "
+                    + "K-Task force-stop apps — no root needed. You only need "
                     + "to start it again after the phone restarts.\n\n"
                     + "1  Install the Shizuku app. Tap \u201COpen Shizuku\u201D below — "
                     + "if you do not have it yet, that opens its Play Store page.\n\n"
@@ -1296,11 +1296,11 @@ public class MainActivity extends Activity {
         } else {
             tvTutorialTitle.setText("Root access");
             tvTutorialBody.setText(
-                    "If this phone is rooted — for example with Magisk — K-Task ZJ "
+                    "If this phone is rooted — for example with Magisk — K-Task "
                     + "can force-stop apps directly. Nothing on your phone is "
                     + "changed; the app only stops the apps you pick.\n\n"
                     + "1  Tap \u201CRoot\u201D on the access screen.\n\n"
-                    + "2  Your root app will ask if K-Task ZJ may use root. On "
+                    + "2  Your root app will ask if K-Task may use root. On "
                     + "Magisk, the question pops up by itself.\n\n"
                     + "3  Tap \u201CAllow\u201D (or \u201CGrant\u201D). If you do not want to be "
                     + "asked every time, choose the option that remembers your "
@@ -2062,7 +2062,7 @@ public class MainActivity extends Activity {
         if (!PrivAccess.accessibilityEnabled(this)) {
             new AlertDialog.Builder(this)
                     .setTitle("Turn on the sleep helper")
-                    .setMessage("No root mode needs K-Task ZJ's accessibility "
+                    .setMessage("No root mode needs K-Task's accessibility "
                             + "helper: it is what taps Force stop on each app's "
                             + "settings page for you. Android only lets you turn "
                             + "it on yourself, in the system settings.")
@@ -2352,7 +2352,7 @@ public class MainActivity extends Activity {
     private void requestIgnoreBatteryOptimizations() {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
-            toast("K-Task ZJ already runs without battery limits.");
+            toast("K-Task already runs without battery limits.");
             return;
         }
         try {
@@ -2388,9 +2388,9 @@ public class MainActivity extends Activity {
 
     private String updateCardTitle(UpdateChecker.Entry e) {
         if (e.versionName != null && !e.versionName.trim().isEmpty()) {
-            return "Update found — K-Task ZJ v" + e.versionName;
+            return "Update found — K-Task v" + e.versionName;
         }
-        return "Update found — a newer K-Task ZJ";
+        return "Update found — a newer K-Task";
     }
 
     private void onUpdateInstallTapped() {
@@ -2478,8 +2478,8 @@ public class MainActivity extends Activity {
         if (hasNews) whats.setText(e.whatsNew);
 
         String title = e.versionName != null && !e.versionName.trim().isEmpty()
-                ? "K-Task ZJ v" + e.versionName
-                : "K-Task ZJ update";
+                ? "K-Task v" + e.versionName
+                : "K-Task update";
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Update found — " + title)
                 .setView(content)

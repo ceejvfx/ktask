@@ -11,7 +11,7 @@ import java.util.Map;
  *
  *   - the catalogue carries this app  -> its entry,
  *   - the catalogue does not list it  -> no entry, but the
- *     catalogue itself is fine (this is K-Task ZJ's normal state
+ *     catalogue itself is fine (this is K-Task's normal state
  *     until Carl publishes it — the update check must treat it
  *     as "up to date", never as an error),
  *   - the body is not a catalogue at all -> broken.

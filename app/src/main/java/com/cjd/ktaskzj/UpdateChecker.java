@@ -27,7 +27,7 @@ import java.security.MessageDigest;
  * The in-app update prompt. Once a day at most, and only while
  * the phone is online, the app reads the shared CJVFX catalogue
  * (the same JSON the CJ Hub app reads) and compares the
- * K-Task ZJ entry in it against the copy installed here. A
+ * K-Task entry in it against the copy installed here. A
  * newer version becomes a card on the Apps tab: what is new, a
  * "Download and install" button (the APK is fetched, then handed
  * to the system installer — the user still confirms there), and
@@ -203,7 +203,7 @@ public final class UpdateChecker {
         if (found == null) {
             // Two very different nothings: a body that is not a
             // catalogue at all is a failed check — but a healthy
-            // catalogue that simply does not list K-Task ZJ (its
+            // catalogue that simply does not list K-Task (its
             // normal state until Carl publishes it) means exactly
             // "up to date": forget any older find and say so.
             if (!Catalogue.isCatalogue(body)) return RESULT_FAILED;
@@ -361,7 +361,7 @@ public final class UpdateChecker {
                     if (launchInstaller(act, target)) {
                         progress.onInstallLaunched();
                     } else {
-                        progress.onFailed("Allow K-Task ZJ to install apps, "
+                        progress.onFailed("Allow K-Task to install apps, "
                                 + "then tap Download and install again.");
                     }
                 } else {

@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * K-Task ZJ's remembered state, all in one preferences file:
+ * K-Task's remembered state, all in one preferences file:
  * the apps the user marked to sleep, the Safe apps, when each
  * app was last put to sleep, the appearance choice, the
  * auto-sleep switch, the last auto-sleep attempt (shown as one

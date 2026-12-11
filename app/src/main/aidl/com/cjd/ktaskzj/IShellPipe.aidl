@@ -2,7 +2,7 @@ package com.cjd.ktaskzj;
 
 import com.cjd.ktaskzj.ShellPipeEnds;
 
-// The whole Shizuku surface of K-Task ZJ: connect() opens one
+// The whole Shizuku surface of K-Task: connect() opens one
 // ShellProtocol conversation over pipes (see ShellShizukuService).
 // Everything else — every shell command the app runs — travels
 // over that conversation, so this interface never changes when

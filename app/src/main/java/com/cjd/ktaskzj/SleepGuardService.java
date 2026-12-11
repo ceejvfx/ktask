@@ -107,7 +107,7 @@ public class SleepGuardService extends Service {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID, "Auto-sleep guard", NotificationManager.IMPORTANCE_MIN);
             channel.setDescription(
-                    "Stays awake so K-Task ZJ can put apps to sleep when the screen turns off.");
+                    "Stays awake so K-Task can put apps to sleep when the screen turns off.");
             nm.createNotificationChannel(channel);
         }
         Intent open = new Intent(this, MainActivity.class);
@@ -117,7 +117,7 @@ public class SleepGuardService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         return b.setSmallIcon(R.drawable.ic_stat_sleep)
-                .setContentTitle("K-Task ZJ is watching")
+                .setContentTitle("K-Task is watching")
                 .setContentText("Marked apps will sleep when the screen turns off.")
                 .setContentIntent(pending)
                 .setOngoing(true)

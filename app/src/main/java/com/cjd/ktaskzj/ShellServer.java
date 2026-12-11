@@ -17,8 +17,8 @@ import java.util.concurrent.TimeUnit;
  * Pure Java — it runs inside the root helper process, inside the
  * Shizuku service process, and on a desktop JVM in the proof.
  *
- * Safety: this server only ever receives commands from K-Task ZJ
- * itself, and K-Task ZJ only builds them from package names the
+ * Safety: this server only ever receives commands from K-Task
+ * itself, and K-Task only builds them from package names the
  * user picked in the app list (package names are validated
  * before they ever reach a command). As a second line of
  * defence, the server refuses any command line containing
@@ -118,7 +118,7 @@ public final class ShellServer {
     }
 
     /**
-     * The commands K-Task ZJ sends are built from package names
+     * The commands K-Task sends are built from package names
      * and fixed words only. Anything with shell punctuation that
      * a package name cannot contain is refused outright.
      */

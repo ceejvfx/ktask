@@ -55,7 +55,7 @@ public final class ShizukuBackend implements PrivBackend {
                     + "start it, then come back and try again.");
         }
         if (Shizuku.checkSelfPermission() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            throw new IOException("K-Task ZJ needs Shizuku's permission first. "
+            throw new IOException("K-Task needs Shizuku's permission first. "
                     + "Tap Shizuku on the access screen and choose Allow.");
         }
 

@@ -5,7 +5,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 
 /**
- * The wire protocol between K-Task ZJ and its privileged helper.
+ * The wire protocol between K-Task and its privileged helper.
  *
  * Putting an app to sleep means running `am force-stop`, which a
  * normal app may not do to other apps. Two helpers can:

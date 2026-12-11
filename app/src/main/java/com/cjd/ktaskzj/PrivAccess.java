@@ -12,7 +12,7 @@ import java.util.List;
 import rikka.shizuku.Shizuku;
 
 /**
- * Keeps track of HOW K-Task ZJ puts apps to sleep, and — for
+ * Keeps track of HOW K-Task puts apps to sleep, and — for
  * the two shell modes — hands out the matching {@link PrivBackend}.
  *
  * The user picks one mode on the access screen; it is remembered:
@@ -216,7 +216,7 @@ public final class PrivAccess {
     // ------------------------------------------------------------------
 
     /**
-     * True when the user has turned on K-Task ZJ's accessibility
+     * True when the user has turned on K-Task's accessibility
      * helper in the system settings — the whole of No root mode's
      * setup. Reads the system's own list of enabled accessibility
      * services; cheap enough for the UI thread.

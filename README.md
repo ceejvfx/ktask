@@ -1,4 +1,4 @@
-# K-Task ZJ
+# K-Task by CJVFX
 
 Carl's own app hibernator, in the CJVFX family style: pick the
 apps, tap **Hibernate**, and they stop completely — no background
@@ -10,7 +10,7 @@ popular; nothing of Greenify's look, text or code is used).
 - Version: 0.6 (versionCode 6)
 - Android 8.0+ (minSdk 26, targetSdk 34)
 - Signed with its OWN key — see `signing/keystore-info.txt`.
-  K-Task ZJ, Hatch by CJVFX, Pack by CJVFX and CJ Hub all have
+  K-Task, Hatch by CJVFX, Pack by CJVFX and CJ Hub all have
   different packages AND different signatures, so they install
   side by side and update independently.
 
@@ -32,7 +32,7 @@ popular; nothing of Greenify's look, text or code is used).
 
 ## The two tabs
 
-- **Apps** — every installed user app (system apps and K-Task ZJ
+- **Apps** — every installed user app (system apps and K-Task
   itself are never listed) with its real icon, a state label
   (see "The labels" below), and — when a Root or Shizuku helper
   provides the reading — how much memory it is using. The apps
@@ -155,7 +155,7 @@ system-reported labels on purpose. Long-press any app to mark
 or unmark it. On first run, sensible defaults start out Safe: the current
 launcher, the default texting app, and the clock/alarm apps the
 phone offers — so nobody sleeps through an alarm by accident.
-K-Task ZJ itself can never be slept.
+K-Task itself can never be slept.
 
 ## The way in (Root, Shizuku or No root)
 
@@ -168,7 +168,7 @@ actions use whichever way is picked.
 
 Force-stopping other apps directly is something Android
 reserves for the system, root, and the shell identity. For
-these two ways K-Task ZJ uses the same backend pattern as
+these two ways K-Task uses the same backend pattern as
 Pack by CJVFX:
 
 - A tiny wire protocol (`ShellProtocol`) runs shell lines in a
@@ -252,7 +252,7 @@ the last 3 days counts as active). That is all it is used
 for — the hours themselves are never displayed anywhere in
 the app, and no screen-time figure appears on any row.
 Battery percentages per app are **not** shown either —
-Android does not give them to apps, and K-Task ZJ does not
+Android does not give them to apps, and K-Task does not
 make numbers up.
 
 ## Updates
@@ -269,13 +269,8 @@ Downloads are checked against the catalogue's SHA-256 before
 the system installer ever sees them. Settings → About has a
 manual **Check for updates**.
 
-The catalogue has **no `com.cjd.ktaskzj` entry yet** — that is
-expected, and the check treats a healthy catalogue without an
-entry exactly as "up to date", never as an error (this case is
-covered by the desktop proof). To publish an update later: add
-the entry (package, versionCode, versionName, whatsNew,
-downloadUrl, apkSizeBytes, sha256) and the app offers it on its
-own.
+K-Task by CJVFX is listed in the shared CJVFX catalogue, so a newer
+release there is offered in the app on its own.
 
 ## Honest limits
 
