@@ -50,24 +50,42 @@ public class SleepGuardService extends Service {
     private BroadcastReceiver screenOffReceiver;
     private volatile boolean working;
 
-    /** Starts or stops the guard to match the setting. */
-    public static void sync(Context ctx) {
-        Intent intent = new Intent(ctx, SleepGuardService.class);
-        if (AppState.autoSleep(ctx)) {
-            if (Build.VERSION.SDK_INT >= 26) {
-                ctx.startForegroundService(intent);
+    /** Starts or stops the guard to match the setting. Never
+     *  throws: Android may refuse a foreground-service start
+     *  from the background (after a reboot, say), and that
+     *  refusal must not crash the caller — the next app open
+     *  syncs again from the foreground. Returns whether the
+     *  request was accepted. */
+    public static boolean sync(Context ctx) {
+        try {
+            Intent intent = new Intent(ctx, SleepGuardService.class);
+            if (AppState.autoSleep(ctx)) {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    ctx.startForegroundService(intent);
+                } else {
+                    ctx.startService(intent);
+                }
             } else {
-                ctx.startService(intent);
+                ctx.stopService(intent);
             }
-        } else {
-            ctx.stopService(intent);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
-        startForeground(NOTIFICATION_ID, buildNotification());
+        // The type must be named here as well as in the
+        // manifest on Android 14+ (targetSdk 34), or the
+        // system refuses the foreground start.
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, buildNotification(),
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        } else {
+            startForeground(NOTIFICATION_ID, buildNotification());
+        }
         screenOffReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {

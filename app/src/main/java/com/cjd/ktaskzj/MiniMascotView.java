@@ -318,7 +318,7 @@ public class MiniMascotView extends View {
     }
 
     /** The nightcap, drawn over her hair in the SLEEPY mood: an
-     *  orange flop with a pompom, the family cue kept from Bo. */
+     *  orange flop with a pompom, the family nightcap cue. */
     private void drawNightcap(Canvas canvas, RectF her, float u) {
         float capW = her.width() * 0.52f;
         float capX = her.left + her.width() * 0.26f;

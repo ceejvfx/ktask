@@ -141,7 +141,7 @@ public class MainActivity extends Activity {
     private Button btnTutorialAction;
 
     // No root progress overlay pieces
-    private MiniMascotView progressBo;
+    private MiniMascotView progressMascot;
     private TextView tvProgressLine;
     private ProgressBar pbRunProgress;
     private AlertDialog noRootSummaryDialog;
@@ -198,6 +198,10 @@ public class MainActivity extends Activity {
         if (!AppState.introSeen(this)) {
             showOverlay(overlayIntro);
         }
+        // If auto-sleep is on but its guard died (reboot, the
+        // phone stopping it), restart it now from the
+        // foreground, where Android allows the start.
+        SleepGuardService.sync(this);
         loadApps(false);
         UpdateChecker.maybeCheck(this, () -> {
             refreshUpdateCard();
@@ -732,13 +736,13 @@ public class MainActivity extends Activity {
         c.addView(text("No root mode is doing this the manual way: each app's "
                 + "own settings page, Force stop tapped for you.",
                 15, R.attr.appInkSoft, false));
-        progressBo = new MiniMascotView(this);
-        LinearLayout.LayoutParams boLp = new LinearLayout.LayoutParams(dp(120), dp(120));
-        boLp.gravity = Gravity.CENTER_HORIZONTAL;
-        boLp.topMargin = dp(14);
-        progressBo.setLayoutParams(boLp);
-        progressBo.setMood(MiniMascotView.Mood.WORKING);
-        c.addView(progressBo);
+        progressMascot = new MiniMascotView(this);
+        LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(dp(120), dp(120));
+        progressLp.gravity = Gravity.CENTER_HORIZONTAL;
+        progressLp.topMargin = dp(14);
+        progressMascot.setLayoutParams(progressLp);
+        progressMascot.setMood(MiniMascotView.Mood.WORKING);
+        c.addView(progressMascot);
 
         LinearLayout card = card();
         tvProgressLine = text("", 17, R.attr.appInk, true);
@@ -1011,7 +1015,16 @@ public class MainActivity extends Activity {
         swAutoSleep = (Switch) autoRow.getTag();
         swAutoSleep.setOnCheckedChangeListener((button, checked) -> {
             AppState.setAutoSleep(this, checked);
-            SleepGuardService.sync(this);
+            if (checked && Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                            != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{
+                        android.Manifest.permission.POST_NOTIFICATIONS}, 72);
+            }
+            if (!SleepGuardService.sync(this) && checked) {
+                toast("Auto-sleep could not start yet. Open K-Task again "
+                        + "and it will try again.");
+            }
             refreshSettings();
         });
         auto.addView(autoRow);
@@ -1088,12 +1101,12 @@ public class MainActivity extends Activity {
         LinearLayout c = overlayContent(overlayIntro);
         c.addView(text("K-Task by CJVFX", 34, R.attr.appInk, true));
         c.addView(text("Put apps to sleep. Save your battery.", 15, R.attr.appInkSoft, false));
-        MiniMascotView bo = new MiniMascotView(this);
-        LinearLayout.LayoutParams boLp = new LinearLayout.LayoutParams(dp(120), dp(120));
-        boLp.gravity = Gravity.CENTER_HORIZONTAL;
-        boLp.topMargin = dp(10);
-        bo.setLayoutParams(boLp);
-        c.addView(bo);
+        MiniMascotView introMascot = new MiniMascotView(this);
+        LinearLayout.LayoutParams introLp = new LinearLayout.LayoutParams(dp(120), dp(120));
+        introLp.gravity = Gravity.CENTER_HORIZONTAL;
+        introLp.topMargin = dp(10);
+        introMascot.setLayoutParams(introLp);
+        c.addView(introMascot);
 
         LinearLayout how = card();
         how.addView(text("How it works", 16, R.attr.appInk, true));
@@ -1367,16 +1380,22 @@ public class MainActivity extends Activity {
             try {
                 PackageManager pm = getPackageManager();
                 for (ApplicationInfo info : pm.getInstalledApplications(0)) {
-                    if ((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
-                    if (info.packageName.equals(getPackageName())) continue;
-                    AppEntry e = new AppEntry();
-                    e.pkg = info.packageName;
-                    e.name = pm.getApplicationLabel(info).toString();
-                    e.stopped = (info.flags & ApplicationInfo.FLAG_STOPPED) != 0;
+                    // One odd app must not abort the whole list.
                     try {
-                        e.icon = pm.getApplicationIcon(info);
-                    } catch (Exception ignored) { }
-                    found.add(e);
+                        if ((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
+                        if (info.packageName.equals(getPackageName())) continue;
+                        AppEntry e = new AppEntry();
+                        e.pkg = info.packageName;
+                        CharSequence label = pm.getApplicationLabel(info);
+                        e.name = label == null || label.toString().trim().isEmpty()
+                                ? info.packageName : label.toString();
+                        e.stopped = (info.flags & ApplicationInfo.FLAG_STOPPED) != 0;
+                        try {
+                            e.icon = pm.getApplicationIcon(info);
+                        } catch (Exception ignored) { }
+                        found.add(e);
+                    } catch (Exception ignored) {
+                    }
                 }
 
                 // The helper's view, when Root or Shizuku is the
@@ -1569,7 +1588,14 @@ public class MainActivity extends Activity {
                 case AppClassifier.HIBERNATED: hibernated.add(e); break;
                 default: plain.add(e); break;
             }
-            if (!e.stopped && marked.contains(e.pkg)) willSleepCount++;
+        }
+        // The Hibernate bar counts every marked app on the
+        // phone — the number it will really sleep — never
+        // only the ones the search happens to show.
+        for (AppEntry e : apps) {
+            if (!e.stopped && !safe.contains(e.pkg) && marked.contains(e.pkg)) {
+                willSleepCount++;
+            }
         }
         if (labelsKnown) {
             addAppGroup("Recommended to hibernate", recommended);
@@ -1605,7 +1631,7 @@ public class MainActivity extends Activity {
         recommendedCount = recTotal;
         hibernatedCount = hibTotal;
 
-        boolean all = SleepLogic.allSelected(allPkgsInOrder(), marked, safe,
+        boolean all = SleepLogic.allSelected(visiblePkgsInOrder(), marked, safe,
                 stoppedPkgs(), getPackageName());
         tvSelectAll.setText(all ? "Clear" : "Select all");
         lastWillSleepCount = willSleepCount;
@@ -1651,7 +1677,7 @@ public class MainActivity extends Activity {
         List<String> targets = SleepLogic.willSleep(allPkgsInOrder(),
                 AppState.marked(this), AppState.safe(this), stoppedPkgs(),
                 getPackageName());
-        // Bo naps when nothing is marked, nothing is
+        // The mascot naps when nothing is marked, nothing is
         // recommended, and something is already asleep.
         boolean quiet = recommendedCount == 0
                 && (hibernatedCount > 0 || !AppState.sleptAtMap(this).isEmpty());
@@ -1843,16 +1869,37 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Packages the search currently shows, in list order. */
+    private List<String> visiblePkgsInOrder() {
+        List<String> out = new ArrayList<>();
+        for (AppEntry e : apps) {
+            if (!searchText.isEmpty()
+                    && !e.name.toLowerCase().contains(searchText)
+                    && !e.pkg.toLowerCase().contains(searchText)) {
+                continue;
+            }
+            out.add(e.pkg);
+        }
+        return out;
+    }
+
     private void onSelectAllTapped() {
+        // Select all / Clear act on what the search shows, so
+        // searching first can never mark (or unmark) apps the
+        // user cannot see. Safe and hibernated apps are never
+        // pulled in, as before.
         Set<String> marked = AppState.marked(this);
         Set<String> safe = AppState.safe(this);
-        boolean all = SleepLogic.allSelected(allPkgsInOrder(), marked, safe,
+        List<String> visible = visiblePkgsInOrder();
+        boolean all = SleepLogic.allSelected(visible, marked, safe,
                 stoppedPkgs(), getPackageName());
-        if (all) {
-            marked.clear();
-        } else {
-            for (AppEntry e : apps) {
-                if (!safe.contains(e.pkg) && !e.stopped) marked.add(e.pkg);
+        for (String pkg : visible) {
+            AppEntry e = byPkg.get(pkg);
+            if (e == null || safe.contains(pkg) || e.stopped) continue;
+            if (all) {
+                marked.remove(pkg);
+            } else {
+                marked.add(pkg);
             }
         }
         AppState.setMarked(this, marked);
@@ -1972,6 +2019,11 @@ public class MainActivity extends Activity {
 
     private void onKillTapped(final AppEntry e) {
         if (hibernating) return;
+        if (AppState.safe(this).contains(e.pkg) || e.pkg.equals(getPackageName())) {
+            toast(e.name + " is Safe — it is never slept.");
+            renderAppList();
+            return;
+        }
         if (!PrivAccess.isSetUp(this)) {
             toast("Killing an app needs a way in first.");
             openAccess(false);
@@ -2096,6 +2148,20 @@ public class MainActivity extends Activity {
     }
 
     private void startNoRootRun(List<String> targets, String type) {
+        // Fresh filter at the moment of starting: Safe and
+        // K-Task itself never enter a run.
+        Set<String> safeNow = AppState.safe(this);
+        List<String> fresh = new ArrayList<>();
+        for (String pkg : targets) {
+            if (!safeNow.contains(pkg) && !pkg.equals(getPackageName())) {
+                fresh.add(pkg);
+            }
+        }
+        if (fresh.isEmpty()) {
+            toast("Nothing to sleep — those apps are Safe.");
+            return;
+        }
+        targets = fresh;
         Map<String, String> names = new HashMap<>();
         for (String pkg : targets) {
             AppEntry e = byPkg.get(pkg);
@@ -2458,8 +2524,10 @@ public class MainActivity extends Activity {
         if (e == null) return false;
         if (UpdateChecker.popupShown(this, e.versionCode)) return false;
         if (!activityStarted || isFinishing()) return false;
-        if (hibernating) return false;
+        if (hibernating || NoRootRun.isActive()) return false;
         if (overlayIntro.getVisibility() == View.VISIBLE) return false;
+        if (overlayProgress.getVisibility() == View.VISIBLE) return false;
+        if (subScreen != SUB_NONE) return false;
         showUpdatePopup(e);
         return true;
     }
@@ -2549,7 +2617,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onInstallLaunched() {
-                dialog.dismiss();
+                try { dialog.dismiss(); } catch (Exception ignored) { }
                 finishUpdateDownload();
             }
         });

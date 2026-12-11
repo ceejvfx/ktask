@@ -1,5 +1,5 @@
 #!/bin/sh
-# Desktop proof for K-Task ZJ's core logic. Compiles the pure
+# Desktop proof for K-Task by CJVFX's core logic. Compiles the pure
 # classes (plus HibernateEngine, whose Context-taking methods
 # are never called here — android.jar is on the path only so the
 # class can load) and runs the checks in TestMain.

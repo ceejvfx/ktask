@@ -73,7 +73,14 @@ public final class HibernateEngine {
     public static List<Outcome> hibernate(Context ctx, PrivBackend backend,
                                           List<String> pkgs) {
         List<Outcome> out = new ArrayList<>();
+        // Last line of defence: Safe apps and K-Task itself are
+        // never slept, whatever list a caller handed over (a
+        // marking could have changed since the list was built).
+        java.util.Set<String> safe = ctx == null
+                ? java.util.Collections.emptySet() : AppState.safe(ctx);
+        String self = ctx == null ? null : ctx.getPackageName();
         for (String pkg : pkgs) {
+            if (pkg == null || pkg.equals(self) || safe.contains(pkg)) continue;
             Outcome o = hibernateOne(backend, pkg);
             out.add(o);
             if (o.slept) {
@@ -100,8 +107,17 @@ public final class HibernateEngine {
             // running? pidof answers with the process ids, or
             // with nothing (and exit 1) when the app is down.
             ShellProtocol.Result pid = backend.exec("pidof " + pkg);
-            o.slept = pid.trimmed().isEmpty();
-            if (!o.slept) o.note = "still running";
+            // pidof exits 0 with the ids when running, 1 with
+            // nothing when down. Anything else (no pidof on
+            // this phone, a helper error) proves nothing, so
+            // it must never read as "slept".
+            if (pid.exitCode == 1 && pid.trimmed().isEmpty()) {
+                o.slept = true;
+            } else if (pid.exitCode == 0 && !pid.trimmed().isEmpty()) {
+                o.note = "still running";
+            } else {
+                o.note = "could not be checked";
+            }
         } catch (IOException e) {
             o.note = e.getMessage() == null ? "the helper stopped answering" : e.getMessage();
         }
@@ -118,6 +134,12 @@ public final class HibernateEngine {
      * Remembers the slept time when the stop worked.
      */
     public static Outcome kill(Context ctx, PrivBackend backend, String pkg) {
+        if (ctx != null && (pkg == null || pkg.equals(ctx.getPackageName())
+                || AppState.safe(ctx).contains(pkg))) {
+            Outcome refused = new Outcome(pkg);
+            refused.note = "Safe — never slept";
+            return refused;
+        }
         Outcome o = hibernateOne(backend, pkg);
         if (!o.slept) {
             return o;
@@ -148,8 +170,21 @@ public final class HibernateEngine {
         List<Integer> out = new ArrayList<>();
         ShellProtocol.Result dump = backend.exec("dumpsys activity recents");
         if (dump.exitCode != 0) return out;
-        for (String line : dump.output.split("\n")) {
-            if (!line.contains(pkg)) continue;
+        return parseTaskIds(dump.output, pkg);
+    }
+
+    /** Task ids for exactly this package. A plain substring
+     *  match would also catch a look-alike package
+     *  (com.example.app2 for com.example.app) and Kill could
+     *  clear the wrong app out of Recents, so the package must
+     *  stand as its own token: bounded by characters a package
+     *  name cannot contain ('/', ':' and whitespace count as
+     *  boundaries, for "pkg/.MainActivity" and "pkg:push"). */
+    public static List<Integer> parseTaskIds(String dump, String pkg) {
+        List<Integer> out = new ArrayList<>();
+        if (dump == null || pkg == null) return out;
+        for (String line : dump.split("\n")) {
+            if (!mentionsPackage(line, pkg)) continue;
             Matcher m = TASK_ID.matcher(line);
             if (m.find()) {
                 try {
@@ -160,6 +195,24 @@ public final class HibernateEngine {
             }
         }
         return out;
+    }
+
+    private static boolean mentionsPackage(String line, String pkg) {
+        int from = 0;
+        while (true) {
+            int i = line.indexOf(pkg, from);
+            if (i < 0) return false;
+            int end = i + pkg.length();
+            boolean beforeOk = i == 0 || !isPackageChar(line.charAt(i - 1));
+            boolean afterOk = end >= line.length() || !isPackageChar(line.charAt(end));
+            if (beforeOk && afterOk) return true;
+            from = i + 1;
+        }
+    }
+
+    private static boolean isPackageChar(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                || (c >= '0' && c <= '9') || c == '_' || c == '.';
     }
 
     /** Tries the known task-remove commands for one id; true

@@ -7,28 +7,47 @@ code and design (the idea is the classic one Greenify made
 popular; nothing of Greenify's look, text or code is used).
 
 - Package: `com.cjd.ktaskzj`
-- Version: 0.6 (versionCode 6)
+- Version: 0.9 (versionCode 9)
 - Android 8.0+ (minSdk 26, targetSdk 34)
 - Signed with its OWN key — see `signing/keystore-info.txt`.
   K-Task, Hatch by CJVFX, Pack by CJVFX and CJ Hub all have
   different packages AND different signatures, so they install
   side by side and update independently.
 
-## What's new in 0.6
+## What's new in 0.9
 
-- **The family mini mascot moves in — with a story to act out.**
-  Noisy little app icons buzz and jitter around her, wearing
-  tiny warning badges, and **she puts them to sleep**: when
-  everything is quiet she switches to her shush portrait
-  (finger to her lips, drowsy eyes), a nightcap flops over her
-  hair, the icons calm, tilt and dim, and drawn Z marks drift
-  up. After a hibernate run she is proud; her legs kick gently
-  while she watches the noisy crowd. (0.5 was the catalogue
-  address change for the GitHub rename.)
-- **UI polish:** app rows and buttons keep their springy press
-  feedback and the pages their slide transitions; the mascot's
-  animation still pauses while the list scrolls, so scrolling
-  stays smooth on weak phones.
+Audit-and-fix release. No new features; the safety rules got
+harder to break:
+
+- **Safe is enforced at every layer**, not just where a list is
+  built: the engine, Kill, and each No root app's turn all
+  re-check the Safe list and K-Task itself before touching
+  anything.
+- **No root mode only taps a verified settings page** (a known
+  Settings package, or a page carrying the app's own name) and
+  only confirms in a Settings window — a stray "Force stop" or
+  "OK" in another app is never tapped, and Back is only pressed
+  out of a verified page.
+- **Kill's Recents match is exact-package**: a look-alike
+  package (com.example.app2) can no longer be cleared for
+  com.example.app. A pidof that cannot answer no longer reads
+  as "asleep".
+- **Search can no longer mislead**: the Hibernate bar always
+  counts every marked app it will really sleep, and Select
+  all / Clear act only on the apps the search shows.
+- **Auto-sleep survives**: the guard restarts after a reboot
+  and whenever the app opens, names its foreground-service
+  type for Android 14, and asks for notification permission
+  when switched on.
+- **Update check is fault-isolated**: a broken catalogue home
+  falls back to the other, only https downloads are stored,
+  downloads are single-flight and size-capped, and no update
+  failure can crash a screen or pop over a running sleep.
+- **A silent Root/Shizuku helper fails in bounded time**
+  (watchdog) instead of hanging the screen.
+
+0.8 was the K-Task by CJVFX rename with the mini-mascot icon;
+0.6 brought the family mini mascot in.
 
 ## The two tabs
 
@@ -39,12 +58,13 @@ popular; nothing of Greenify's look, text or code is used).
   are grouped under small caps headers in label order:
   **Recommended to hibernate**, **No need to hibernate**,
   **Hibernated**. A switch marks an app to sleep. **Select all**
-  (top right) marks everything selectable at once — Recommended
-  and No need apps, never Safe or Hibernated ones — and turns
-  into **Clear** when all are marked. Search filters the list.
+  (top right) marks everything selectable the search currently
+  shows at once — Recommended and No need apps, never Safe or
+  Hibernated ones — and turns into **Clear** when all shown are
+  marked. Search filters the list.
   The header card counts the Recommended apps ("N apps
   recommended to hibernate"); with no label signal it counts
-  the hibernated ones instead. Bo the mascot naps — nightcap,
+  the hibernated ones instead. The mini mascot naps — nightcap,
   floating Z marks — when nothing is marked, nothing is
   recommended, and something is already asleep. The floating
   **Hibernate** bar only appears while at least one app is

@@ -88,6 +88,7 @@ public class TestMain {
         testTabSet();
         testCatalogue();
         testShellConversation();
+        testShellWatchdog();
         testEngine();
         testNoRootLabels();
         testNoRootMachine();
@@ -279,6 +280,32 @@ public class TestMain {
         client.close();
     }
 
+    private static void testShellWatchdog() throws Exception {
+        System.out.println("ShellClient watchdog:");
+        // A helper that handshakes then never answers: the call
+        // must fail in bounded time, not hang the screen.
+        PipedInputStream clientIn = new PipedInputStream(65536);
+        PipedOutputStream serverOut = new PipedOutputStream(clientIn);
+        PipedInputStream serverIn = new PipedInputStream(65536);
+        PipedOutputStream clientOut = new PipedOutputStream(serverIn);
+        java.io.DataOutputStream handshake =
+                new java.io.DataOutputStream(serverOut);
+        handshake.writeInt(ShellProtocol.MAGIC);
+        handshake.writeInt(ShellProtocol.VERSION);
+        handshake.flush();
+        ShellClient client = new ShellClient(clientIn, clientOut, 600, 600);
+        long started = System.currentTimeMillis();
+        boolean failed = false;
+        try {
+            client.exec("dumpsys meminfo");
+        } catch (IOException e) {
+            failed = true;
+        }
+        check(failed && System.currentTimeMillis() - started < 10000,
+                "a silent helper fails the call instead of hanging it");
+        client.close();
+    }
+
     private static void testEngine() throws Exception {
         System.out.println("HibernateEngine:");
         check(HibernateEngine.isPackageName("com.facebook.katana")
@@ -306,6 +333,22 @@ public class TestMain {
                 + "  * Task{77aa0 #7 type=standard A=10098:com.other.app U=0 visible=true}\n"));
         List<Integer> ids = HibernateEngine.taskIdsFor(backend, "com.example.app");
         check(ids.equals(Arrays.asList(42)), "recents task ids are read for the right app");
+
+        // A look-alike package must never be matched: Kill
+        // clearing com.example.app2's task for com.example.app
+        // would touch an app the user never picked.
+        List<Integer> lookalike = HibernateEngine.parseTaskIds(
+                "  * Task{a #11 A=1:com.example.app2 U=0}\n"
+                + "  * Task{b #12 A=1:com.example.app/.Main U=0}\n"
+                + "  * Task{c #13 A=1:xcom.example.app U=0}\n",
+                "com.example.app");
+        check(lookalike.equals(Arrays.asList(12)),
+                "recents matching is exact-package, never a substring");
+
+        backend.script.put("pidof com.example.app",
+                new ShellProtocol.Result(127, ""));
+        check(!HibernateEngine.hibernateOne(backend, "com.example.app").slept,
+                "a pidof that cannot answer never reads as asleep");
 
         Map<String, String> names = new HashMap<>();
         names.put("com.example.app", "Example");

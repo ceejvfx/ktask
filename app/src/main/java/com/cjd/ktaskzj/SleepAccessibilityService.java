@@ -166,6 +166,13 @@ public class SleepAccessibilityService extends AccessibilityService {
         launchUptime = SystemClock.uptimeMillis();
         updateNotification();
         String pkg = q.current();
+        // Re-checked at its turn, not only when the run was
+        // built: a Safe marking (or K-Task itself) is never
+        // touched, whatever the queue holds.
+        if (pkg.equals(getPackageName()) || AppState.safe(this).contains(pkg)) {
+            settle(NoRootLogic.Result.SAFE_SKIPPED);
+            return;
+        }
         try {
             Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
             i.setData(Uri.parse("package:" + pkg));
@@ -217,9 +224,7 @@ public class SleepAccessibilityService extends AccessibilityService {
         NoRootRun.recordResult(this, q.current(), result);
         updateNotification();
         boolean more = q.advance();
-        if (pageShown) {
-            try { performGlobalAction(GLOBAL_ACTION_BACK); } catch (Exception ignored) { }
-        }
+        if (pageShown) backFromSettingsPage();
         if (!more) {
             handler.postDelayed(this::endRun, 400);
         } else {
@@ -233,7 +238,7 @@ public class SleepAccessibilityService extends AccessibilityService {
         phaseToken++;
         handler.removeCallbacks(tick);
         if (pageShown) {
-            try { performGlobalAction(GLOBAL_ACTION_BACK); } catch (Exception ignored) { }
+            backFromSettingsPage();
             pageShown = false;
         }
         NotificationManager nm =
@@ -292,11 +297,15 @@ public class SleepAccessibilityService extends AccessibilityService {
         boolean settingsPage = SETTINGS_PACKAGES.contains(
                 String.valueOf(root.getPackageName()));
         boolean nameHere = findText(root, NoRootRun.nameOf(pkg)) != null;
+        // Only a verified settings page for THIS app may be
+        // tapped: a known Settings package, or a page carrying
+        // the app's own name. A stray "Force stop" label in
+        // some other app's window (the user touched the phone,
+        // a notification landed) is never tapped.
+        if (!settingsPage && !nameHere) return;
         Found forceStop = findLabeled(root, true);
-        if (settingsPage || nameHere || forceStop != null) {
-            machine.noteSettingsPage();
-            pageShown = true;
-        }
+        machine.noteSettingsPage();
+        pageShown = true;
         NoRootLogic.Action action = machine.onForceStop(
                 forceStop == null ? null : forceStop.enabled);
         if (action == NoRootLogic.Action.TAP_FORCE_STOP && forceStop != null) {
@@ -308,7 +317,10 @@ public class SleepAccessibilityService extends AccessibilityService {
     }
 
     private void scanForConfirm(AccessibilityNodeInfo root) {
-        Found confirm = findLabeled(root, false);
+        // The confirmation is only tapped in a Settings window
+        // (or one carrying this app's name): a bare "OK" in an
+        // unrelated dialog must never be confirmed for the user.
+        Found confirm = confirmIn(root);
         if (confirm == null) {
             // The question may live in its own window.
             List<AccessibilityWindowInfo> windows = getWindows();
@@ -316,7 +328,7 @@ public class SleepAccessibilityService extends AccessibilityService {
                 for (AccessibilityWindowInfo w : windows) {
                     AccessibilityNodeInfo r = w.getRoot();
                     if (r == null || r == root) continue;
-                    confirm = findLabeled(r, false);
+                    confirm = confirmIn(r);
                     if (confirm != null) break;
                 }
             }
@@ -336,13 +348,47 @@ public class SleepAccessibilityService extends AccessibilityService {
         // No question appeared. Some phones stop the app the
         // moment Force stop is tapped — the greyed-out button
         // back on the page is the proof.
-        if (root != null) {
+        if (root != null && confirmIn(root) == null
+                && (SETTINGS_PACKAGES.contains(String.valueOf(root.getPackageName()))
+                        || (NoRootRun.queue() != null
+                                && NoRootRun.queue().current() != null
+                                && findText(root, NoRootRun.nameOf(
+                                        NoRootRun.queue().current())) != null))) {
             Found forceStop = findLabeled(root, true);
             if (forceStop != null && !forceStop.enabled) {
                 if (machine.onForceStop(Boolean.FALSE) == NoRootLogic.Action.APP_SLEPT) {
                     settle(NoRootLogic.Result.SLEPT);
                 }
             }
+        }
+    }
+
+    /** The confirmation button in one window, or null when the
+     *  window is not a Settings window and does not carry the
+     *  current app's name. */
+    private Found confirmIn(AccessibilityNodeInfo root) {
+        if (root == null) return null;
+        String pkg = String.valueOf(root.getPackageName());
+        if (getPackageName().equals(pkg)) return null;
+        NoRootLogic.Queue q = NoRootRun.queue();
+        boolean verified = SETTINGS_PACKAGES.contains(pkg)
+                || (q != null && q.current() != null
+                        && findText(root, NoRootRun.nameOf(q.current())) != null);
+        return verified ? findLabeled(root, false) : null;
+    }
+
+    /** Back only out of a verified settings page — never out
+     *  of whatever app the user may have opened meanwhile. */
+    private void backFromSettingsPage() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return;
+        String pkg = String.valueOf(root.getPackageName());
+        NoRootLogic.Queue q = NoRootRun.queue();
+        boolean verified = SETTINGS_PACKAGES.contains(pkg)
+                || (q != null && q.current() != null
+                        && findText(root, NoRootRun.nameOf(q.current())) != null);
+        if (verified) {
+            try { performGlobalAction(GLOBAL_ACTION_BACK); } catch (Exception ignored) { }
         }
     }
 

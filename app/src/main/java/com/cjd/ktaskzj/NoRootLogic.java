@@ -75,7 +75,10 @@ public final class NoRootLogic {
         BUTTON_NOT_FOUND,
         /** Force stop was tapped, but the confirmation question
          *  never appeared (and the button never greyed out). */
-        CONFIRM_NOT_FOUND
+        CONFIRM_NOT_FOUND,
+        /** Marked Safe (or K-Task itself) by the time its turn
+         *  came — never touched. */
+        SAFE_SKIPPED
     }
 
     /** What the helper should do next, decided by the Machine. */

@@ -145,7 +145,7 @@ public final class UpdateChecker {
         Thread t = new Thread(() -> {
             try {
                 checkOnce(app, false);
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
                 // A failed check is indistinguishable from "no
                 // update" to the user, on purpose.
             }
@@ -168,7 +168,7 @@ public final class UpdateChecker {
             int result;
             try {
                 result = checkOnce(app, true);
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
                 result = RESULT_FAILED;
             }
             final int outcome = result;
@@ -193,11 +193,17 @@ public final class UpdateChecker {
         if (!force && now - prefs.getLong(KEY_LAST_CHECK, 0) < CHECK_INTERVAL_MS) {
             return RESULT_UP_TO_DATE; // too soon; nothing new learned
         }
+        if (installedCode <= 0) return RESULT_FAILED;
         if (!online(ctx)) return RESULT_FAILED; // offline: no attempt, no stamp
         prefs.edit().putLong(KEY_LAST_CHECK, now).apply();
 
+        // A primary that answers with something that is not a
+        // catalogue at all must not block the fallback home.
         String body = fetch(CATALOGUE_URL);
-        if (body == null) body = fetch(CATALOGUE_URL_FALLBACK);
+        if (body == null || !Catalogue.isCatalogue(body)) {
+            String fallback = fetch(CATALOGUE_URL_FALLBACK);
+            if (fallback != null && Catalogue.isCatalogue(fallback)) body = fallback;
+        }
         if (body == null) return RESULT_FAILED;
         Catalogue.Entry found = Catalogue.entryFor(body, ctx.getPackageName());
         if (found == null) {
@@ -222,7 +228,11 @@ public final class UpdateChecker {
             e.putLong(KEY_FOUND_CODE, found.versionCode);
             e.putString(KEY_FOUND_NAME, found.versionName);
             e.putString(KEY_FOUND_WHATS_NEW, found.whatsNew);
-            e.putString(KEY_FOUND_URL, found.downloadUrl);
+            // Only an https download is ever stored; anything
+            // else reads as "no link", so the card offers CJ
+            // Hub instead of fetching over plain http.
+            e.putString(KEY_FOUND_URL, isHttps(found.downloadUrl)
+                    ? found.downloadUrl : "");
             e.putLong(KEY_FOUND_SIZE, found.apkSizeBytes);
             e.putString(KEY_FOUND_SHA256, found.sha256);
         } else {
@@ -248,6 +258,16 @@ public final class UpdateChecker {
      * the UI thread, and null until a check has actually run.
      */
     public static Entry pendingUpdate(Context ctx) {
+        try {
+            return pendingUpdateOrThrow(ctx);
+        } catch (Throwable ignored) {
+            // A broken preference value must never crash a
+            // screen: no card is the safe answer.
+            return null;
+        }
+    }
+
+    private static Entry pendingUpdateOrThrow(Context ctx) {
         long installed = installedCode;
         if (installed < 0) return null;
         SharedPreferences prefs =
@@ -267,8 +287,11 @@ public final class UpdateChecker {
 
     /** "Skip for now": this version never prompts again. */
     public static void skip(Context ctx, long versionCode) {
-        ctx.getSharedPreferences(AppState.PREFS, Context.MODE_PRIVATE)
-                .edit().putLong(KEY_SKIPPED_CODE, versionCode).apply();
+        try {
+            ctx.getSharedPreferences(AppState.PREFS, Context.MODE_PRIVATE)
+                    .edit().putLong(KEY_SKIPPED_CODE, versionCode).apply();
+        } catch (Throwable ignored) {
+        }
     }
 
     /**
@@ -278,12 +301,23 @@ public final class UpdateChecker {
      * Preference reads only — safe on the UI thread.
      */
     public static boolean popupShown(Context ctx, long versionCode) {
-        return ctx.getSharedPreferences(AppState.PREFS, Context.MODE_PRIVATE)
-                .getLong(KEY_POPUP_SHOWN_CODE, 0) >= versionCode;
+        try {
+            return ctx.getSharedPreferences(AppState.PREFS, Context.MODE_PRIVATE)
+                    .getLong(KEY_POPUP_SHOWN_CODE, 0) >= versionCode;
+        } catch (Throwable ignored) {
+            return true; // never pop up on a broken read
+        }
     }
 
     /** Remembers that the popup was shown for a version. */
     public static void markPopupShown(Context ctx, long versionCode) {
+        try {
+            markPopupShownOrThrow(ctx, versionCode);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void markPopupShownOrThrow(Context ctx, long versionCode) {
         SharedPreferences prefs =
                 ctx.getSharedPreferences(AppState.PREFS, Context.MODE_PRIVATE);
         if (versionCode > prefs.getLong(KEY_POPUP_SHOWN_CODE, 0)) {
@@ -301,9 +335,25 @@ public final class UpdateChecker {
      * like the Hub does. Runs on its own thread; every callback
      * arrives on the main thread.
      */
+    private static final java.util.concurrent.atomic.AtomicBoolean DOWNLOADING =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static final long MAX_APK_BYTES = 128L * 1024 * 1024;
+
+    private static boolean isHttps(String url) {
+        return url != null && url.trim().toLowerCase(java.util.Locale.ROOT)
+                .startsWith("https://");
+    }
+
     public static void downloadAndInstall(final Activity act, final Entry entry,
                                           final Progress progress) {
+        if (entry == null || progress == null) return;
+        if (!DOWNLOADING.compareAndSet(false, true)) {
+            MAIN.post(() -> progress.onFailed(
+                    "A download is already going. Please wait for it."));
+            return;
+        }
         Thread t = new Thread(() -> {
+          try {
             File dir = ApkProvider.downloadDir(act);
             File target = new File(dir, "ktaskzj-update.apk");
             File part = new File(dir, "ktaskzj-update.apk.part");
@@ -311,7 +361,10 @@ public final class UpdateChecker {
             boolean ok = false;
             String fail = "The download did not finish. Check your connection and try again.";
             try {
-                conn = (HttpURLConnection) new URL(entry.downloadUrl).openConnection();
+                if (!isHttps(entry.downloadUrl)) {
+                    throw new IllegalStateException("not https");
+                }
+                conn = (HttpURLConnection) new URL(entry.downloadUrl.trim()).openConnection();
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(30000);
                 int code = conn.getResponseCode();
@@ -326,8 +379,11 @@ public final class UpdateChecker {
                         byte[] buf = new byte[32768];
                         int n;
                         while ((n = in.read(buf)) != -1) {
-                            out.write(buf, 0, n);
                             done += n;
+                            if (done > MAX_APK_BYTES) {
+                                throw new java.io.IOException("too large");
+                            }
+                            out.write(buf, 0, n);
                             final long doneNow = done;
                             final long totalNow = total;
                             MAIN.post(() -> progress.onProgress(doneNow, totalNow));
@@ -349,7 +405,7 @@ public final class UpdateChecker {
                         }
                     }
                 }
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 if (part.exists()) part.delete();
             } finally {
                 if (conn != null) conn.disconnect();
@@ -357,6 +413,12 @@ public final class UpdateChecker {
             final boolean success = ok;
             final String reason = fail;
             MAIN.post(() -> {
+                DOWNLOADING.set(false);
+                if (act.isFinishing() || act.isDestroyed()) {
+                    progress.onFailed("The update was downloaded. "
+                            + "Open K-Task and tap Download and install again.");
+                    return;
+                }
                 if (success) {
                     if (launchInstaller(act, target)) {
                         progress.onInstallLaunched();
@@ -368,6 +430,11 @@ public final class UpdateChecker {
                     progress.onFailed(reason);
                 }
             });
+          } catch (Throwable ignored) {
+              DOWNLOADING.set(false);
+              MAIN.post(() -> progress.onFailed(
+                      "The download did not finish. Check your connection and try again."));
+          }
         }, "ktaskzj-update-download");
         t.setDaemon(true);
         t.start();
@@ -403,7 +470,12 @@ public final class UpdateChecker {
 
     /** Opens the CJ Hub app if it is on this phone. */
     public static boolean openHub(Context ctx) {
-        Intent intent = ctx.getPackageManager().getLaunchIntentForPackage(HUB_PACKAGE);
+        Intent intent;
+        try {
+            intent = ctx.getPackageManager().getLaunchIntentForPackage(HUB_PACKAGE);
+        } catch (Throwable e) {
+            return false;
+        }
         if (intent == null) return false;
         try {
             ctx.startActivity(intent);
