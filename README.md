@@ -1,4 +1,49 @@
 # K-Task ZJ
+
+A Greenify-style app hibernator for everyone — root, Shizuku, or no root at all. Pick apps, tap Hibernate, and they truly stop.
+
+<img src="docs/screenshot-1.png" alt="K-Task ZJ app list" width="260">
+<img src="docs/screenshot-2.png" alt="K-Task ZJ hibernate screen" width="260">
+
+## Features
+
+- **Hibernate** (force-stop) selected apps so they do no background work and drain no battery until you open them again.
+- **Kill** (root/Shizuku) — force-stop plus removal from Recents.
+- **Three ways in, non-root first-class:**
+  - **Root** and **Shizuku** modes batch force-stop in one tap.
+  - **No-root mode** uses an accessibility service to automate the system App Info "Force stop" button, one app at a time — no root, no PC.
+- **Honest labels per app** — Hibernated / Recommended / No need chips with Greenify-style grouping. Labels work in every mode (UsageStats-driven when there is no root).
+- **Real RAM numbers only** — per-app PSS memory from `dumpsys meminfo` on Root/Shizuku. Never screen time dressed up as RAM, never invented numbers.
+- **Safe list** — apps you protect are excluded from Select all and from hibernation.
+- **Auto-sleep** with a "Last auto-sleep" line, so you can see what the app actually did.
+- **Lightweight** — small APK, plain Android framework APIs, Android 8.0+.
+
+## How it works
+
+Android apps you are not using can still wake up, sync, and hold memory. Force-stopping an app puts it in the stopped state: it cannot run again until you launch it yourself. K-Task ZJ makes that one tap for many apps at once — directly with root/Shizuku privileges, or, without root, by walking the system's own App Info screens for you through accessibility automation.
+
+## Requirements
+
+- Android 8.0 or newer.
+- **No root required** — the accessibility mode works on stock phones. Root or Shizuku unlock batch speed, Kill, and real PSS RAM figures.
+
+## Download
+
+Get K-Task ZJ through **ZiiJhay Hub**, or directly from the public releases catalogue:
+<https://github.com/ziijhayvfx/ziijhay-apps>
+
+Downloads there are SHA-256 verified by the Hub before install.
+
+## Credit
+
+Made by Carl Justine Dagohoy / ZiiJHayy
+
+---
+
+## Development notes & changelog
+
+The original project notes follow, preserved in full.
+
 <img src="logo/ktaskzj-icon.png" alt="K-Task ZJ icon" width="110">
 
 Carl's own app hibernator, in the ZiiJhay family style: pick the
