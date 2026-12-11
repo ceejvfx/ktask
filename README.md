@@ -1,68 +1,34 @@
 # K-Task ZJ
 
-<p align="center"><img src="docs/banner.png" alt="K-Task ZJ banner" width="100%"></p>
-
-A Greenify-style app hibernator for everyone — root, Shizuku, or no root at all. Pick apps, tap Hibernate, and they truly stop.
-
-## Features
-
-- **Hibernate** (force-stop) selected apps so they do no background work and drain no battery until you open them again.
-- **Kill** (root/Shizuku) — force-stop plus removal from Recents.
-- **Three ways in, non-root first-class:**
-  - **Root** and **Shizuku** modes batch force-stop in one tap.
-  - **No-root mode** uses an accessibility service to automate the system App Info "Force stop" button, one app at a time — no root, no PC.
-- **Honest labels per app** — Hibernated / Recommended / No need chips with Greenify-style grouping. Labels work in every mode (UsageStats-driven when there is no root).
-- **Real RAM numbers only** — per-app PSS memory from `dumpsys meminfo` on Root/Shizuku. Never screen time dressed up as RAM, never invented numbers.
-- **Safe list** — apps you protect are excluded from Select all and from hibernation.
-- **Auto-sleep** with a "Last auto-sleep" line, so you can see what the app actually did.
-- **Lightweight** — small APK, plain Android framework APIs, Android 8.0+.
-
-## How it works
-
-Android apps you are not using can still wake up, sync, and hold memory. Force-stopping an app puts it in the stopped state: it cannot run again until you launch it yourself. K-Task ZJ makes that one tap for many apps at once — directly with root/Shizuku privileges, or, without root, by walking the system's own App Info screens for you through accessibility automation.
-
-## Requirements
-
-- Android 8.0 or newer.
-- **No root required** — the accessibility mode works on stock phones. Root or Shizuku unlock batch speed, Kill, and real PSS RAM figures.
-
-## Download
-
-Get K-Task ZJ through **ZiiJhay Hub**, or directly from the public releases catalogue:
-<https://github.com/ziijhayvfx/ziijhay-apps>
-
-Downloads there are SHA-256 verified by the Hub before install.
-
-## Screenshots
-
-<img src="docs/screenshot-1.png" alt="K-Task ZJ app list" width="260">
-<img src="docs/screenshot-2.png" alt="K-Task ZJ hibernate screen" width="260">
-
-## Credit
-
-Made by Carl Justine Dagohoy / ZiiJHayy
-
----
-
-## Development notes & changelog
-
-The original project notes follow, preserved in full.
-
-<img src="logo/ktaskzj-icon.png" alt="K-Task ZJ icon" width="110">
-
-Carl's own app hibernator, in the ZiiJhay family style: pick the
+Carl's own app hibernator, in the CJVFX family style: pick the
 apps, tap **Hibernate**, and they stop completely — no background
 work, no battery drain — until you open them again. Original
 code and design (the idea is the classic one Greenify made
 popular; nothing of Greenify's look, text or code is used).
 
 - Package: `com.cjd.ktaskzj`
-- Version: 0.4 (versionCode 4)
+- Version: 0.6 (versionCode 6)
 - Android 8.0+ (minSdk 26, targetSdk 34)
 - Signed with its OWN key — see `signing/keystore-info.txt`.
-  K-Task ZJ, ZiiJhayHatch, ZiiJhayPack and ZiiJhay Hub all have
+  K-Task ZJ, Hatch by CJVFX, Pack by CJVFX and CJ Hub all have
   different packages AND different signatures, so they install
   side by side and update independently.
+
+## What's new in 0.6
+
+- **The family mini mascot moves in — with a story to act out.**
+  Noisy little app icons buzz and jitter around her, wearing
+  tiny warning badges, and **she puts them to sleep**: when
+  everything is quiet she switches to her shush portrait
+  (finger to her lips, drowsy eyes), a nightcap flops over her
+  hair, the icons calm, tilt and dim, and drawn Z marks drift
+  up. After a hibernate run she is proud; her legs kick gently
+  while she watches the noisy crowd. (0.5 was the catalogue
+  address change for the GitHub rename.)
+- **UI polish:** app rows and buttons keep their springy press
+  feedback and the pages their slide transitions; the mascot's
+  animation still pauses while the list scrolls, so scrolling
+  stays smooth on weak phones.
 
 ## The two tabs
 
@@ -93,7 +59,7 @@ popular; nothing of Greenify's look, text or code is used).
   switch: when the last screen-off attempt ran and how it
   ended), battery settings, and About with the version, the
   update check, and the credit: Made by Carl Justine Dagohoy /
-  ZiiJhayy.
+  CJVFX.
 
 The Access setup and the guides are pages in the same column
 as the tabs, not full-screen overlays: the tab bar stays
@@ -203,7 +169,7 @@ actions use whichever way is picked.
 Force-stopping other apps directly is something Android
 reserves for the system, root, and the shell identity. For
 these two ways K-Task ZJ uses the same backend pattern as
-ZiiJhayPack:
+Pack by CJVFX:
 
 - A tiny wire protocol (`ShellProtocol`) runs shell lines in a
   helper process and reports exit code + output. The helper
@@ -294,7 +260,7 @@ make numbers up.
 The family's shared system (ported from Hatch/Pack v0.3): once
 a day at most, and only while online, the app reads the shared
 catalogue at
-`https://raw.githubusercontent.com/ZiiJhay/ziijhay-apps/main/catalogue.json`
+`https://raw.githubusercontent.com/ziijhayvfx/ziijhay-apps/main/catalogue.json`
 and compares its own entry against the installed copy. A newer
 version becomes a card on the Apps tab and one announcement
 popup per version ("Update found", What's new, Update now /

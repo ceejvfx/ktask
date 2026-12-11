@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
     private final View[] tabPills = new View[2];
 
     // Apps tab pieces that change
-    private BoMascotView mascot;
+    private MiniMascotView mascot;
     private TextView tvAwakeBig, tvAwakeSmall;
     private LinearLayout updateCard;
     private TextView tvUpdateTitle, tvUpdateWhatsNew, tvUpdateStatus;
@@ -141,7 +141,7 @@ public class MainActivity extends Activity {
     private Button btnTutorialAction;
 
     // No root progress overlay pieces
-    private BoMascotView progressBo;
+    private MiniMascotView progressBo;
     private TextView tvProgressLine;
     private ProgressBar pbRunProgress;
     private AlertDialog noRootSummaryDialog;
@@ -654,7 +654,7 @@ public class MainActivity extends Activity {
     }
 
     private void wireAfterContent() {
-        // Bo holds still while the list scrolls (weak phones).
+        // The mascot holds still while the list scrolls (weak phones).
         scrollMain.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
             if (x == oldX && y == oldY) return;
             if (mascot != null) mascot.setScrollPaused(true);
@@ -732,12 +732,12 @@ public class MainActivity extends Activity {
         c.addView(text("No root mode is doing this the manual way: each app's "
                 + "own settings page, Force stop tapped for you.",
                 15, R.attr.appInkSoft, false));
-        progressBo = new BoMascotView(this);
+        progressBo = new MiniMascotView(this);
         LinearLayout.LayoutParams boLp = new LinearLayout.LayoutParams(dp(120), dp(120));
         boLp.gravity = Gravity.CENTER_HORIZONTAL;
         boLp.topMargin = dp(14);
         progressBo.setLayoutParams(boLp);
-        progressBo.setMood(BoMascotView.Mood.WORKING);
+        progressBo.setMood(MiniMascotView.Mood.WORKING);
         c.addView(progressBo);
 
         LinearLayout card = card();
@@ -781,7 +781,7 @@ public class MainActivity extends Activity {
                 15, R.attr.appInkSoft, false);
         pageApps.addView(sub);
 
-        mascot = new BoMascotView(this);
+        mascot = new MiniMascotView(this);
         LinearLayout.LayoutParams mascotLp = new LinearLayout.LayoutParams(dp(120), dp(120));
         mascotLp.gravity = Gravity.CENTER_HORIZONTAL;
         mascotLp.topMargin = dp(6);
@@ -1057,7 +1057,7 @@ public class MainActivity extends Activity {
         about.addView(tvCheckUpdatesStatus);
         about.addView(divider());
         about.addView(text("Made by Carl Justine Dagohoy", 14, R.attr.appInk, true));
-        about.addView(text("ZiiJhayy", 13, R.attr.appInkSoft, false));
+        about.addView(text("CJVFX", 13, R.attr.appInkSoft, false));
         pageSettings.addView(about);
     }
 
@@ -1088,7 +1088,7 @@ public class MainActivity extends Activity {
         LinearLayout c = overlayContent(overlayIntro);
         c.addView(text("K-Task ZJ", 34, R.attr.appInk, true));
         c.addView(text("Put apps to sleep. Save your battery.", 15, R.attr.appInkSoft, false));
-        BoMascotView bo = new BoMascotView(this);
+        MiniMascotView bo = new MiniMascotView(this);
         LinearLayout.LayoutParams boLp = new LinearLayout.LayoutParams(dp(120), dp(120));
         boLp.gravity = Gravity.CENTER_HORIZONTAL;
         boLp.topMargin = dp(10);
@@ -1656,9 +1656,9 @@ public class MainActivity extends Activity {
         boolean quiet = recommendedCount == 0
                 && (hibernatedCount > 0 || !AppState.sleptAtMap(this).isEmpty());
         if (targets.isEmpty() && quiet) {
-            mascot.setMood(BoMascotView.Mood.SLEEPY);
+            mascot.setMood(MiniMascotView.Mood.SLEEPY);
         } else {
-            mascot.setMood(BoMascotView.Mood.IDLE);
+            mascot.setMood(MiniMascotView.Mood.IDLE);
         }
     }
 
@@ -1914,7 +1914,7 @@ public class MainActivity extends Activity {
         hibernating = true;
         btnHibernate.setEnabled(false);
         btnHibernate.setText("Sleeping…");
-        if (mascot != null) mascot.setMood(BoMascotView.Mood.WORKING);
+        if (mascot != null) mascot.setMood(MiniMascotView.Mood.WORKING);
         final Context app = getApplicationContext();
         final Map<String, String> names = new HashMap<>();
         for (String pkg : targets) {
@@ -1938,7 +1938,7 @@ public class MainActivity extends Activity {
                 hibernating = false;
                 btnHibernate.setEnabled(true);
                 if (done == null) {
-                    if (mascot != null) mascot.setMood(BoMascotView.Mood.ERROR);
+                    if (mascot != null) mascot.setMood(MiniMascotView.Mood.ERROR);
                     new AlertDialog.Builder(this)
                             .setTitle("Sleeping did not start")
                             .setMessage(failed == null
@@ -1957,7 +1957,7 @@ public class MainActivity extends Activity {
                         if (o.slept) changed |= marked.remove(o.pkg);
                     }
                     if (changed) AppState.setMarked(this, marked);
-                    if (mascot != null) mascot.setMood(BoMascotView.Mood.DONE);
+                    if (mascot != null) mascot.setMood(MiniMascotView.Mood.DONE);
                     new AlertDialog.Builder(this)
                             .setTitle("Done")
                             .setMessage(HibernateEngine.summary(done, names)
@@ -2005,7 +2005,7 @@ public class MainActivity extends Activity {
 
     private void runKill(final AppEntry e) {
         hibernating = true;
-        if (mascot != null) mascot.setMood(BoMascotView.Mood.WORKING);
+        if (mascot != null) mascot.setMood(MiniMascotView.Mood.WORKING);
         final Context app = getApplicationContext();
         runBg(() -> {
             HibernateEngine.Outcome outcome = null;
@@ -2022,17 +2022,17 @@ public class MainActivity extends Activity {
             ui.post(() -> {
                 hibernating = false;
                 if (done == null) {
-                    if (mascot != null) mascot.setMood(BoMascotView.Mood.ERROR);
+                    if (mascot != null) mascot.setMood(MiniMascotView.Mood.ERROR);
                     toast(failed == null ? "The helper could not be reached." : failed);
                 } else if (!done.slept) {
-                    if (mascot != null) mascot.setMood(BoMascotView.Mood.ERROR);
+                    if (mascot != null) mascot.setMood(MiniMascotView.Mood.ERROR);
                     toast(e.name + " could not be stopped"
                             + (done.note.isEmpty() ? "" : " — " + done.note));
                 } else {
                     // A killed app leaves the selection too.
                     Set<String> marked = AppState.marked(this);
                     if (marked.remove(e.pkg)) AppState.setMarked(this, marked);
-                    if (mascot != null) mascot.setMood(BoMascotView.Mood.DONE);
+                    if (mascot != null) mascot.setMood(MiniMascotView.Mood.DONE);
                     toast(done.outOfRecents
                             ? e.name + " was killed and left Recents."
                             : e.name + " is asleep. Recents could not be cleared "
@@ -2398,7 +2398,7 @@ public class MainActivity extends Activity {
         if (e == null || updateDownloading) return;
         if (e.downloadUrl == null || e.downloadUrl.trim().isEmpty()) {
             if (!UpdateChecker.openHub(this)) {
-                toast("Get the update from ZiiJhay Hub");
+                toast("Get the update from CJ Hub");
             }
             return;
         }
@@ -2501,7 +2501,7 @@ public class MainActivity extends Activity {
         if (e.downloadUrl == null || e.downloadUrl.trim().isEmpty()) {
             dialog.dismiss();
             if (!UpdateChecker.openHub(this)) {
-                toast("Get the update from ZiiJhay Hub");
+                toast("Get the update from CJ Hub");
             }
             return;
         }

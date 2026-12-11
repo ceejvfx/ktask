@@ -7,7 +7,7 @@ import java.util.Map;
 
 /**
  * A tiny JSON writer/reader, just big enough for the shared
- * ZiiJhay catalogue the update check reads. Pure Java, no
+ * CJVFX catalogue the update check reads. Pure Java, no
  * libraries — the same code runs in the app and in the desktop
  * proof.
  *

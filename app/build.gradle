@@ -20,12 +20,12 @@ android {
         applicationId 'com.cjd.ktaskzj'
         minSdk 26
         targetSdk 34
-        versionCode 6
-        versionName '0.6'
+        versionCode 7
+        versionName '0.7'
     }
 
     // K-Task ZJ has its OWN signing key, different from the other
-    // ZiiJhay apps, so every app is fully separate and can be
+    // CJVFX apps, so every app is fully separate and can be
     // installed side by side. See signing/keystore-info.txt — that
     // key must be kept; every future update depends on it.
     signingConfigs {

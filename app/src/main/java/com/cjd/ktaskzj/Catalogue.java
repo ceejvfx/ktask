@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Reading the shared ZiiJhay catalogue (the JSON the ZiiJhay Hub
+ * Reading the shared CJVFX catalogue (the JSON the CJ Hub
  * app also reads) for one app's entry. Pure Java on top of
  * {@link MiniJson}, so the desktop proof can check the three
  * shapes that matter:
