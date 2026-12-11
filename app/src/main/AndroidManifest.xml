@@ -40,8 +40,14 @@
          installer. The user still confirms every install on the
          installer's own screen. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Optional haptic feedback (Settings toggle). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Daily auto-hibernate schedule: exact when the user allows
+         it, otherwise the alarm may be delayed (Settings says so). -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <application
+        android:name=".KTaskApp"
         android:allowBackup="true"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
@@ -89,8 +95,31 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- Daily auto-hibernate schedule alarm. -->
+        <receiver
+            android:name=".ScheduleReceiver"
+            android:exported="false" />
+
+        <!-- Quick Settings tile: hibernate marked apps (Safe skipped). -->
+        <service
+            android:name=".HibernateTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_sleep"
+            android:label="Hibernate marked"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
 
         <!-- The Stop button on a No root run's notification. -->
         <receiver

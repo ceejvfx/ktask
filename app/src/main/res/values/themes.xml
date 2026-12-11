@@ -60,4 +60,40 @@
         <item name="appSegSelected">#636366</item>
     </style>
 
+
+    <style name="Theme.KTask.Light.Violet" parent="Theme.KTask.Light">
+        <item name="appAccent">#7C3AED</item>
+        <item name="appAccentSoft">#1A7C3AED</item>
+    </style>
+    <style name="Theme.KTask.Dark.Violet" parent="Theme.KTask.Dark">
+        <item name="appAccent">#A78BFA</item>
+        <item name="appAccentSoft">#29A78BFA</item>
+    </style>
+
+    <style name="Theme.KTask.Light.Green" parent="Theme.KTask.Light">
+        <item name="appAccent">#1F9D55</item>
+        <item name="appAccentSoft">#1A1F9D55</item>
+    </style>
+    <style name="Theme.KTask.Dark.Green" parent="Theme.KTask.Dark">
+        <item name="appAccent">#30D158</item>
+        <item name="appAccentSoft">#2930D158</item>
+    </style>
+
+    <style name="Theme.KTask.Light.Orange" parent="Theme.KTask.Light">
+        <item name="appAccent">#E8590C</item>
+        <item name="appAccentSoft">#1AE8590C</item>
+    </style>
+    <style name="Theme.KTask.Dark.Orange" parent="Theme.KTask.Dark">
+        <item name="appAccent">#FF9F0A</item>
+        <item name="appAccentSoft">#29FF9F0A</item>
+    </style>
+
+    <style name="Theme.KTask.Light.Pink" parent="Theme.KTask.Light">
+        <item name="appAccent">#D6336C</item>
+        <item name="appAccentSoft">#1AD6336C</item>
+    </style>
+    <style name="Theme.KTask.Dark.Pink" parent="Theme.KTask.Dark">
+        <item name="appAccent">#FF6482</item>
+        <item name="appAccentSoft">#29FF6482</item>
+    </style>
 </resources>

@@ -18,6 +18,7 @@ mkdir -p "$OUT"
     $SRC/Catalogue.java \
     $SRC/Friendly.java \
     $SRC/SleepLogic.java \
+    $SRC/FeatureLogic.java \
     $SRC/AppClassifier.java \
     $SRC/MemInfo.java \
     $SRC/NoRootLogic.java \

@@ -1,0 +1,85 @@
+SleepLogic:
+  OK   willSleep keeps marked, drops Safe and self
+  OK   not all selected while GCash is unmarked
+  OK   all selected once every selectable app is marked (Safe does not count)
+  OK   Select all never pulls in a Safe app
+  OK   a hibernated app is never a sleep target, even when marked
+  OK   a hibernated app does not block Select all reading Clear
+AppClassifier:
+  OK   the stopped flag wins over running and usage evidence
+  OK   stopped alone reads Hibernated ? no permission, no helper
+  OK   helper path: running now reads Recommended
+  OK   helper path: not running reads No need (helper data wins over usage)
+  OK   usage path: used an hour ago reads Recommended
+  OK   usage path: used two days ago still counts as recent
+  OK   usage path: not used in 3+ days reads No need
+  OK   usage path: never used reads No need
+  OK   no helper and no usage access: no label is guessed
+MemInfo + memory wording:
+  OK   only the by-process section of the dump is read
+  OK   an app's own and sub-process memory are added together
+  OK   a single-process app reads its own figure
+  OK   no process in the dump reads as not running
+  OK   a dump without the section reads as no data, never as zero
+  OK   memory is worded in KB, whole MB, or GB with one decimal
+Tab set:
+  OK   MainActivity source found for the tab-set check
+  OK   the tab bar declares exactly two tabs: Apps and Settings
+  OK   no Wake-ups or History tab remains in the activity
+Catalogue:
+  OK   an entry is read whole
+  OK   missing entry: no entry, but the catalogue is healthy (the update check reads this as up to date)
+  OK   a non-catalogue body is told apart from a healthy one
+Shell conversation:
+  OK   handshake + ping
+  OK   a command runs and its output comes back
+  OK   exit codes are reported honestly
+  OK   shell punctuation a package name cannot contain is refused
+ShellClient watchdog:
+  OK   a silent helper fails the call instead of hanging it
+HibernateEngine:
+  OK   package names are validated before they reach a command
+  OK   force-stop + empty pidof reads as asleep
+  OK   a living pid reads as could-not-be-stopped, honestly
+  OK   recents task ids are read for the right app
+  OK   recents matching is exact-package, never a substring
+  OK   a pidof that cannot answer never reads as asleep
+  OK   the run summary says exactly what happened
+NoRootLogic labels:
+  OK   the Force stop button is matched in any casing
+  OK   other buttons are not mistaken for Force stop
+  OK   the confirmation button is matched in its known wordings
+  OK   Cancel is never treated as a confirmation
+NoRootLogic machine:
+  OK   no button yet: keep waiting
+  OK   a confirmation means nothing before the tap
+  OK   an enabled Force stop button is tapped
+  OK   the question's button is tapped and the app is done
+  OK   a greyed-out Force stop button counts as already asleep
+  OK   no page at all: could-not-open failure
+  OK   a page without the button: button-not-found failure
+  OK   no question after the tap: confirm-not-found failure
+  OK   a button greyed out by the tap reads as slept, no question needed
+NoRootLogic queue:
+  OK   the queue starts on the first app
+  OK   advance moves on and counts what is done
+  OK   advance reaches the last app
+  OK   the queue ends after the last app
+  OK   a stop asked for mid-run is honoured between apps: the next app never starts
+NoRootLogic wording:
+  OK   already asleep counts as asleep; a skip does not
+  OK   the summary counts already-asleep apps as asleep, and says so
+  OK   the summary names what was skipped
+  OK   a stopped run's summary says it stopped
+FeatureLogic (v0.10):
+  OK   schedule: later today stays today
+  OK   schedule: past time rolls to tomorrow
+  OK   schedule time wording
+  OK   what's-new: never on first install
+  OK   what's-new: pre-0.10 upgrade shows once
+  OK   what's-new: upgrade only, not same version
+  OK   battery estimate labelled, no invented percent
+  OK   crash report local-only wording
+  OK   accent clamp
+  OK   what's-new carries offline-first line
+ALL CHECKS PASSED

@@ -8,6 +8,7 @@ import com.cjd.ktaskzj.PrivBackend;
 import com.cjd.ktaskzj.ShellClient;
 import com.cjd.ktaskzj.ShellProtocol;
 import com.cjd.ktaskzj.ShellServer;
+import com.cjd.ktaskzj.FeatureLogic;
 import com.cjd.ktaskzj.SleepLogic;
 
 import java.io.IOException;
@@ -94,6 +95,7 @@ public class TestMain {
         testNoRootMachine();
         testNoRootQueue();
         testNoRootWording();
+        testFeatureLogic();
         System.out.println(failures == 0
                 ? "ALL CHECKS PASSED"
                 : failures + " CHECK(S) FAILED");
@@ -474,5 +476,39 @@ public class TestMain {
         check(NoRootLogic.summary(9, 3, 0, new ArrayList<>(), true)
                         .equals("Stopped — Slept 3 of 9 apps"),
                 "a stopped run's summary says it stopped");
+    }
+
+    private static void testFeatureLogic() {
+        System.out.println("FeatureLogic (v0.10):");
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.set(2026, 11, 12, 22, 30, 0); c.set(java.util.Calendar.MILLISECOND, 0);
+        long next = FeatureLogic.nextTriggerMs(c.getTimeInMillis(), 23, 0);
+        check(next - c.getTimeInMillis() == 30L * 60 * 1000,
+                "schedule: later today stays today");
+        c.set(java.util.Calendar.HOUR_OF_DAY, 23); c.set(java.util.Calendar.MINUTE, 30);
+        next = FeatureLogic.nextTriggerMs(c.getTimeInMillis(), 23, 0);
+        check(next - c.getTimeInMillis() == 23L * 3600 * 1000 + 30L * 60 * 1000,
+                "schedule: past time rolls to tomorrow");
+        check(FeatureLogic.formatTimeOfDay(23, 0).equals("11:00 PM")
+                && FeatureLogic.formatTimeOfDay(0, 5).equals("12:05 AM"),
+                "schedule time wording");
+        check(!FeatureLogic.shouldShowWhatsNew(0, 10, false),
+                "what's-new: never on first install");
+        check(FeatureLogic.shouldShowWhatsNew(0, 10, true),
+                "what's-new: pre-0.10 upgrade shows once");
+        check(FeatureLogic.shouldShowWhatsNew(9, 10, true)
+                && !FeatureLogic.shouldShowWhatsNew(10, 10, true),
+                "what's-new: upgrade only, not same version");
+        check(FeatureLogic.usageEstimateLine(0).isEmpty()
+                && FeatureLogic.usageEstimateLine(2L*3600*1000).contains("estimate")
+                && !FeatureLogic.usageEstimateLine(3600000).contains("%"),
+                "battery estimate labelled, no invented percent");
+        String report = FeatureLogic.crashReport("0.10 (10)", "Phone", "now", "main", "stack");
+        check(report.contains("not sent automatically") && report.contains("stack"),
+                "crash report local-only wording");
+        check(FeatureLogic.clampAccent(99) == 0 && FeatureLogic.clampAccent(3) == 3,
+                "accent clamp");
+        check(FeatureLogic.WHATS_NEW_0_10.contains("Works offline"),
+                "what's-new carries offline-first line");
     }
 }

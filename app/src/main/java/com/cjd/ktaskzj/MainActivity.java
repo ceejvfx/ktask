@@ -2,13 +2,18 @@ package com.cjd.ktaskzj;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.TimePickerDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
@@ -21,6 +26,7 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -64,6 +70,8 @@ import rikka.shizuku.Shizuku;
  */
 public class MainActivity extends Activity {
 
+    public static final String EXTRA_QS_HIBERNATE = "qs_hibernate";
+
     private static final int TAB_APPS = 0;
     private static final int TAB_SETTINGS = 1;
 
@@ -89,7 +97,8 @@ public class MainActivity extends Activity {
         boolean stopped; // FLAG_STOPPED: the app is hibernated
         int state = AppClassifier.UNKNOWN;
         long pssKb = -1; // -1: no memory figure (no helper data)
-        long lastUsed;   // usage path only: ordering, never shown
+        long lastUsed;
+        long foregroundMs; // usage-access estimate window (7 days)
         String infoLine = ""; // the line under the name ("" = none)
     }
 
@@ -131,7 +140,13 @@ public class MainActivity extends Activity {
     // Settings pieces
     private TextView tvAccessMode, tvAutoSleepNote, tvLastAutoSleep, tvAboutVersion,
             tvCheckUpdatesStatus;
-    private Switch swAutoSleep;
+    private Switch swAutoSleep, swHaptics, swSchedule;
+    private TextView tvScheduleNote, tvLastSchedule, tvCrashNote;
+    private Button btnScheduleTime, btnExactAlarm;
+    private LinearLayout crashCard;
+    private final TextView[] accentLabels = new TextView[5];
+    private boolean pendingQsHibernate;
+    private boolean animateNextRender;
     private Button btnCheckUpdates;
     private final TextView[] segLabels = new TextView[3];
 
@@ -192,7 +207,9 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         buildUi();
         setContentView(buildRoot());
-        selectTab(TAB_APPS, false);
+        int startTab = savedInstanceState == null ? TAB_APPS
+                : savedInstanceState.getInt("tab", TAB_APPS);
+        selectTab(startTab, false);
         wireAfterContent();
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener);
         if (!AppState.introSeen(this)) {
@@ -202,11 +219,37 @@ public class MainActivity extends Activity {
         // phone stopping it), restart it now from the
         // foreground, where Android allows the start.
         SleepGuardService.sync(this);
+        ScheduleManager.sync(this);
+        if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_QS_HIBERNATE, false)) {
+            pendingQsHibernate = true;
+        }
+        animateNextRender = true;
         loadApps(false);
+        maybeShowWhatsNew();
         UpdateChecker.maybeCheck(this, () -> {
             refreshUpdateCard();
             maybeShowUpdatePopup();
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_QS_HIBERNATE, false)) {
+            if (appsLoaded) {
+                selectTab(TAB_APPS, false);
+                onHibernateTapped();
+            } else {
+                pendingQsHibernate = true;
+            }
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("tab", currentTab);
     }
 
     @Override
@@ -297,7 +340,14 @@ public class MainActivity extends Activity {
                     & Configuration.UI_MODE_NIGHT_MASK;
             dark = night == Configuration.UI_MODE_NIGHT_YES;
         }
-        setTheme(dark ? R.style.Theme_KTask_Dark : R.style.Theme_KTask_Light);
+        int accent = AppState.accent(this);
+        int[] light = {R.style.Theme_KTask_Light, R.style.Theme_KTask_Light_Violet,
+                R.style.Theme_KTask_Light_Green, R.style.Theme_KTask_Light_Orange,
+                R.style.Theme_KTask_Light_Pink};
+        int[] darkStyles = {R.style.Theme_KTask_Dark, R.style.Theme_KTask_Dark_Violet,
+                R.style.Theme_KTask_Dark_Green, R.style.Theme_KTask_Dark_Orange,
+                R.style.Theme_KTask_Dark_Pink};
+        setTheme(dark ? darkStyles[accent] : light[accent]);
     }
 
     private int colorAttr(int attr) {
@@ -784,6 +834,8 @@ public class MainActivity extends Activity {
         TextView sub = text("Put apps to sleep. Save your battery.",
                 15, R.attr.appInkSoft, false);
         pageApps.addView(sub);
+        pageApps.addView(text("Works offline \u2014 online just makes it better",
+                13, R.attr.appAccent, true));
 
         mascot = new MiniMascotView(this);
         LinearLayout.LayoutParams mascotLp = new LinearLayout.LayoutParams(dp(120), dp(120));
@@ -962,7 +1014,7 @@ public class MainActivity extends Activity {
         seg.setOrientation(LinearLayout.HORIZONTAL);
         seg.setBackgroundResource(R.drawable.seg_track);
         seg.setPadding(dp(3), dp(3), dp(3), dp(3));
-        String[] segNames = {"Automatic", "Light", "Dark"};
+        String[] segNames = {"System", "Light", "Dark"};
         for (int i = 0; i < 3; i++) {
             final int value = i;
             TextView label = text(segNames[i], 14, R.attr.appInk, false);
@@ -981,6 +1033,58 @@ public class MainActivity extends Activity {
             segLabels[i] = label;
         }
         appearance.addView(seg);
+        appearance.addView(text("Accent colour", 14, R.attr.appInk, true));
+        LinearLayout accentRow = new LinearLayout(this);
+        accentRow.setOrientation(LinearLayout.HORIZONTAL);
+        int[] accentColors = {0xFF007AFF, 0xFF7C3AED, 0xFF1F9D55, 0xFFE8590C, 0xFFD6336C};
+        for (int i = 0; i < FeatureLogic.ACCENT_NAMES.length; i++) {
+            final int value = i;
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            View dot = new View(this);
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(accentColors[i]);
+            if (AppState.accent(this) == i) {
+                circle.setStroke(dp(3), colorAttr(R.attr.appInk));
+            }
+            dot.setBackground(circle);
+            dot.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
+            cell.addView(dot);
+            TextView name = text(FeatureLogic.ACCENT_NAMES[i], 12, R.attr.appInkSoft, false);
+            name.setGravity(Gravity.CENTER);
+            cell.addView(name);
+            accentLabels[i] = name;
+            cell.setClickable(true);
+            cell.setContentDescription(FeatureLogic.ACCENT_NAMES[i] + " accent");
+            cell.setOnClickListener(v -> {
+                AppState.setAccent(this, value);
+                recreate();
+            });
+            UiAnim.pressable(cell);
+            accentRow.addView(cell);
+        }
+        LinearLayout.LayoutParams accentLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        accentLp.topMargin = dp(10);
+        accentRow.setLayoutParams(accentLp);
+        appearance.addView(accentRow);
+        LinearLayout hapticRow = switchRow("Haptic feedback",
+                "A small vibration when you tap buttons and switches.");
+        swHaptics = (Switch) hapticRow.getTag();
+        swHaptics.setChecked(AppState.haptics(this));
+        swHaptics.setOnCheckedChangeListener((button, checked) -> {
+            AppState.setHaptics(this, checked);
+            if (checked) button.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        });
+        LinearLayout.LayoutParams hapticLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hapticLp.topMargin = dp(14);
+        hapticRow.setLayoutParams(hapticLp);
+        appearance.addView(hapticRow);
         pageSettings.addView(appearance);
 
         pageSettings.addView(sectionTitle("Access"));
@@ -1043,6 +1147,47 @@ public class MainActivity extends Activity {
         auto.addView(tvLastAutoSleep);
         pageSettings.addView(auto);
 
+        LinearLayout schedule = card();
+        LinearLayout scheduleRow = switchRow("Hibernate on a schedule",
+                "Marked apps sleep once a day at the time you pick. "
+                        + "Safe apps are always skipped.");
+        swSchedule = (Switch) scheduleRow.getTag();
+        swSchedule.setOnCheckedChangeListener((button, checked) -> {
+            AppState.setScheduleOn(this, checked);
+            ScheduleManager.sync(this);
+            refreshSettings();
+        });
+        schedule.addView(scheduleRow);
+        btnScheduleTime = softButton("Time: 11:00 PM");
+        btnScheduleTime.setOnClickListener(v -> new TimePickerDialog(this,
+                (view, hour, minute) -> {
+                    AppState.setScheduleTime(this, hour, minute);
+                    ScheduleManager.sync(this);
+                    refreshSettings();
+                }, AppState.scheduleHour(this), AppState.scheduleMinute(this),
+                false).show());
+        schedule.addView(btnScheduleTime);
+        tvScheduleNote = text("", 13, R.attr.appInkSoft, false);
+        schedule.addView(tvScheduleNote);
+        btnExactAlarm = softButton("Allow exact timing");
+        btnExactAlarm.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(
+                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                toast("Exact timing settings could not be opened.");
+            }
+        });
+        schedule.addView(btnExactAlarm);
+        tvLastSchedule = text("", 13, R.attr.appInk, false);
+        schedule.addView(tvLastSchedule);
+        schedule.addView(text("Quick Settings tile: add \u201CHibernate marked\u201D "
+                + "from your tile editor to sleep marked apps from anywhere. "
+                + "Safe apps are skipped there too.",
+                13, R.attr.appInkSoft, false));
+        pageSettings.addView(schedule);
+
         pageSettings.addView(sectionTitle("Battery"));
         LinearLayout battery = card();
         battery.addView(text("Let K-Task keep running", 16, R.attr.appInk, true));
@@ -1050,10 +1195,32 @@ public class MainActivity extends Activity {
                 + "If auto-sleep or the app list stops working when you leave the app, "
                 + "allow K-Task to run without battery limits.",
                 14, R.attr.appInkSoft, false));
+        battery.addView(text("Battery estimates: with usage access, app rows show "
+                + "about how long each app was used in the last 7 days, labelled "
+                + "as an estimate. Android does not give apps a true per-app "
+                + "battery percentage, so K-Task never invents one.",
+                14, R.attr.appInkSoft, false));
         Button btnBattery = softButton("Open battery settings");
         btnBattery.setOnClickListener(v -> openBatterySettings());
         battery.addView(btnBattery);
+        Button btnUsage = softButton("Allow usage access");
+        btnUsage.setOnClickListener(v -> openUsageAccessSettings());
+        battery.addView(btnUsage);
         pageSettings.addView(battery);
+
+        pageSettings.addView(sectionTitle("Offline first"));
+        LinearLayout offline = card();
+        offline.addView(text("Works offline \u2014 online just makes it better",
+                16, R.attr.appInk, true));
+        offline.addView(text("Hibernating, Safe lists, schedules, the Quick Settings "
+                + "tile and every setting work with no connection at all. "
+                + "Going online only helps K-Task check for a newer version "
+                + "(once a day at most) and download an update you choose. "
+                + "Offline, that check is simply skipped \u2014 nothing is blocked "
+                + "and you are never nagged. The last update found is remembered "
+                + "on the phone, so its card still shows offline.",
+                14, R.attr.appInkSoft, false));
+        pageSettings.addView(offline);
 
         pageSettings.addView(sectionTitle("About"));
         LinearLayout about = card();
@@ -1068,6 +1235,29 @@ public class MainActivity extends Activity {
         about.addView(btnCheckUpdates);
         tvCheckUpdatesStatus = text("", 13, R.attr.appInkSoft, false);
         about.addView(tvCheckUpdatesStatus);
+        about.addView(divider());
+        crashCard = new LinearLayout(this);
+        crashCard.setOrientation(LinearLayout.VERTICAL);
+        crashCard.addView(divider());
+        crashCard.addView(text("Last crash report", 15, R.attr.appInk, true));
+        tvCrashNote = text("K-Task crashed once and saved a report on this phone only. "
+                + "Nothing was sent. Copy or share it only if you want to.",
+                13, R.attr.appInkSoft, false);
+        crashCard.addView(tvCrashNote);
+        Button btnCopyCrash = softButton("Copy crash report");
+        btnCopyCrash.setOnClickListener(v -> copyCrashReport());
+        crashCard.addView(btnCopyCrash);
+        Button btnShareCrash = softButton("Share crash report");
+        btnShareCrash.setOnClickListener(v -> shareCrashReport());
+        crashCard.addView(btnShareCrash);
+        Button btnClearCrash = softButton("Delete crash report");
+        btnClearCrash.setOnClickListener(v -> {
+            AppState.clearCrashReport(this);
+            refreshSettings();
+            toast("Crash report deleted.");
+        });
+        crashCard.addView(btnClearCrash);
+        about.addView(crashCard);
         about.addView(divider());
         about.addView(text("Made by Carl Justine Dagohoy", 14, R.attr.appInk, true));
         about.addView(text("CJVFX", 13, R.attr.appInkSoft, false));
@@ -1091,6 +1281,13 @@ public class MainActivity extends Activity {
         sw.setShowText(false);
         sw.setTrackResource(R.drawable.switch_track);
         sw.setThumbResource(R.drawable.switch_thumb);
+        sw.setOnTouchListener((v, ev) -> {
+            if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN
+                    && AppState.haptics(this)) {
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            }
+            return false;
+        });
         row.addView(sw);
         row.setTag(sw);
         return row;
@@ -1128,7 +1325,7 @@ public class MainActivity extends Activity {
                 + "carries (Recommended, No need, Hibernated): with it, the "
                 + "labels work from each app's recent activity when no helper "
                 + "is set up. It is never needed to put an app to sleep, and "
-                + "its hours are never shown.", 14, R.attr.appInkSoft, false));
+                + "it only adds a labelled usage estimate to each row.", 14, R.attr.appInkSoft, false));
         Button btnSetup = primaryButton("Set up access");
         btnSetup.setOnClickListener(v -> openAccess(true));
         needs.addView(btnSetup);
@@ -1367,8 +1564,8 @@ public class MainActivity extends Activity {
      *      the app ever shows — real readings, never estimates);
      *    - when usage access was allowed, each app's last-used
      *      time, which drives the Recommended / No need labels
-     *      when there is no helper. The usage hours themselves
-     *      are never shown anywhere.
+     *      when there is no helper, plus the labelled 7-day
+     *      foreground-time estimate on each row.
      */
     private void loadApps(boolean keepSearch) {
         if (loadingApps) return;
@@ -1431,10 +1628,13 @@ public class MainActivity extends Activity {
                         running = e.pssKb >= 0;
                     }
                     UsageHelper.Usage u = usage.get(e.pkg);
-                    if (u != null) e.lastUsed = u.lastUsed;
+                    if (u != null) {
+                        e.lastUsed = u.lastUsed;
+                        e.foregroundMs = u.foregroundMs;
+                    }
                     e.state = AppClassifier.classify(e.stopped, running,
                             usageAccess, e.lastUsed, now);
-                    e.infoLine = infoLineFor(e, running);
+                    e.infoLine = infoLineFor(e, running, usageAccess);
                 }
             } catch (Exception ignored) {
             }
@@ -1456,6 +1656,11 @@ public class MainActivity extends Activity {
                 labelsKnown = labelsFinal;
                 applySafeDefaults();
                 renderAppList();
+                if (pendingQsHibernate) {
+                    pendingQsHibernate = false;
+                    selectTab(TAB_APPS, false);
+                    onHibernateTapped();
+                }
             });
         }, "ktaskzj-load-apps");
     }
@@ -1478,15 +1683,23 @@ public class MainActivity extends Activity {
      *  so. On the usage path — and with no signal at all —
      *  there is no line: the label chip carries the state, and
      *  no time or memory figure is ever made up. */
-    private static String infoLineFor(AppEntry e, Boolean running) {
-        if (e.stopped) return "Asleep — wakes when you open it";
-        if (running != null) {
-            if (e.pssKb >= 0) {
-                return "Using " + Friendly.formatMemory(e.pssKb) + " memory";
-            }
-            return "Not running";
+    private static String infoLineFor(AppEntry e, Boolean running, boolean usageAccess) {
+        String base;
+        if (e.stopped) {
+            base = "Asleep \u2014 wakes when you open it";
+        } else if (running != null) {
+            base = e.pssKb >= 0
+                    ? "Using " + Friendly.formatMemory(e.pssKb) + " memory"
+                    : "Not running";
+        } else {
+            base = "";
         }
-        return "";
+        // Honest battery-related estimate: foreground time from
+        // usage access, labelled an estimate — never a battery %.
+        String estimate = usageAccess
+                ? FeatureLogic.usageEstimateLine(e.foregroundMs) : "";
+        if (estimate.isEmpty()) return base;
+        return base.isEmpty() ? estimate : base + " \u00B7 " + estimate;
     }
 
     /** The packages the system currently reports as stopped. */
@@ -1670,6 +1883,10 @@ public class MainActivity extends Activity {
                             + "or No root.");
         }
         updateMascotMood();
+        if (animateNextRender) {
+            animateNextRender = false;
+            UiAnim.staggerIn(appListBox);
+        }
     }
 
     private void updateMascotMood() {
@@ -1734,8 +1951,7 @@ public class MainActivity extends Activity {
             if (!e.infoLine.isEmpty()) {
                 TextView info = text(e.infoLine, 13, R.attr.appInkSoft, false);
                 LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 if (chip != null) infoLp.leftMargin = dp(8);
                 info.setLayoutParams(infoLp);
                 strip.addView(info);
@@ -1751,6 +1967,13 @@ public class MainActivity extends Activity {
             row.addView(chip);
         } else if (!e.stopped) {
             Switch sw = new Switch(this);
+            sw.setOnTouchListener((v, ev) -> {
+                if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN
+                        && AppState.haptics(this)) {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                }
+                return false;
+            });
             sw.setShowText(false);
             sw.setTrackResource(R.drawable.switch_track);
             sw.setThumbResource(R.drawable.switch_thumb);
@@ -2005,6 +2228,10 @@ public class MainActivity extends Activity {
                     }
                     if (changed) AppState.setMarked(this, marked);
                     if (mascot != null) mascot.setMood(MiniMascotView.Mood.DONE);
+                    if (AppState.haptics(this)) {
+                        btnHibernate.performHapticFeedback(
+                                HapticFeedbackConstants.CONFIRM);
+                    }
                     new AlertDialog.Builder(this)
                             .setTitle("Done")
                             .setMessage(HibernateEngine.summary(done, names)
@@ -2387,6 +2614,55 @@ public class MainActivity extends Activity {
             segLabels[i].setBackgroundResource(on ? R.drawable.seg_selected : 0);
             segLabels[i].setTypeface(Typeface.DEFAULT, on ? Typeface.BOLD : Typeface.NORMAL);
         }
+        if (swHaptics != null && swHaptics.isChecked() != AppState.haptics(this)) {
+            swHaptics.setChecked(AppState.haptics(this));
+        }
+        for (int i = 0; i < accentLabels.length; i++) {
+            if (accentLabels[i] != null) {
+                boolean on = i == AppState.accent(this);
+                accentLabels[i].setTypeface(Typeface.DEFAULT,
+                        on ? Typeface.BOLD : Typeface.NORMAL);
+                accentLabels[i].setTextColor(colorAttr(
+                        on ? R.attr.appAccent : R.attr.appInkSoft));
+            }
+        }
+        if (swSchedule != null) {
+            boolean sched = AppState.scheduleOn(this);
+            if (swSchedule.isChecked() != sched) swSchedule.setChecked(sched);
+            btnScheduleTime.setText("Time: " + FeatureLogic.formatTimeOfDay(
+                    AppState.scheduleHour(this), AppState.scheduleMinute(this)));
+            boolean exact = ScheduleManager.canExact(this);
+            btnExactAlarm.setVisibility(sched && !exact ? View.VISIBLE : View.GONE);
+            if (PrivAccess.MODE_NOROOT.equals(mode)) {
+                tvScheduleNote.setText("Honest limit: unattended schedule runs need "
+                        + "Root or Shizuku. In No root mode the scheduled time is "
+                        + "recorded as not run, because that mode needs the screen "
+                        + "on and unlocked.");
+            } else if (!PrivAccess.isSetUp(this)) {
+                tvScheduleNote.setText("Set up Root or Shizuku first \u2014 until then "
+                        + "a scheduled run cannot sleep anything and will say so.");
+            } else if (sched && !exact) {
+                tvScheduleNote.setText("Android has not allowed exact timing, so the "
+                        + "run may be delayed a little. Allow exact timing for "
+                        + "on-the-minute runs.");
+            } else {
+                tvScheduleNote.setText(sched
+                        ? "Runs daily, offline, even if K-Task is closed. "
+                                + "Safe apps are always skipped."
+                        : "Off. Turn it on to sleep marked apps daily.");
+            }
+            long lastSched = AppState.lastScheduleWhen(this);
+            tvLastSchedule.setVisibility(lastSched > 0 ? View.VISIBLE : View.GONE);
+            if (lastSched > 0) {
+                tvLastSchedule.setText("Last scheduled / tile run: "
+                        + Friendly.formatWhen(lastSched) + " \u00B7 "
+                        + AppState.lastScheduleResult(this));
+            }
+        }
+        if (crashCard != null) {
+            crashCard.setVisibility(AppState.crashReport(this).isEmpty()
+                    ? View.GONE : View.VISIBLE);
+        }
         try {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             tvAboutVersion.setText("Version " + info.versionName);
@@ -2644,8 +2920,60 @@ public class MainActivity extends Activity {
                 tvCheckUpdatesStatus.setText("You have the latest version.");
             } else {
                 tvCheckUpdatesStatus.setText(
-                        "Could not check for updates. Check your connection and try again.");
+                        "Could not check \u2014 you may be offline. K-Task keeps "
+                                + "working offline; try again when you are online.");
             }
         });
+    }
+
+    // ==================================================================
+    // What's new after an update + crash report (local only)
+    // ==================================================================
+
+    private void maybeShowWhatsNew() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            int code = info.versionCode;
+            if (!AppState.introSeen(this)) {
+                AppState.setLastSeenVersionCode(this, code);
+                return;
+            }
+            if (!FeatureLogic.shouldShowWhatsNew(
+                    AppState.lastSeenVersionCode(this), code, true)) {
+                AppState.setLastSeenVersionCode(this, code);
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("What's new in " + info.versionName)
+                    .setMessage(FeatureLogic.WHATS_NEW_0_10)
+                    .setPositiveButton("Nice", null)
+                    .setOnDismissListener(d ->
+                            AppState.setLastSeenVersionCode(this, code))
+                    .show();
+        } catch (Exception ignored) {}
+    }
+
+    private void copyCrashReport() {
+        String report = AppState.crashReport(this);
+        if (report.isEmpty()) { toast("No crash report saved."); return; }
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("K-Task crash report", report));
+            toast("Crash report copied.");
+        }
+    }
+
+    private void shareCrashReport() {
+        String report = AppState.crashReport(this);
+        if (report.isEmpty()) { toast("No crash report saved."); return; }
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType("text/plain");
+        share.putExtra(Intent.EXTRA_SUBJECT, "K-Task crash report");
+        share.putExtra(Intent.EXTRA_TEXT, report);
+        try {
+            startActivity(Intent.createChooser(share, "Share crash report"));
+        } catch (Exception e) {
+            toast("No app could share the report. Copy it instead.");
+        }
     }
 }

@@ -7,12 +7,43 @@ code and design (the idea is the classic one Greenify made
 popular; nothing of Greenify's look, text or code is used).
 
 - Package: `com.cjd.ktaskzj`
-- Version: 0.9 (versionCode 9)
+- Version: 0.10 (versionCode 10)
 - Android 8.0+ (minSdk 26, targetSdk 34)
 - Signed with its OWN key — see `signing/keystore-info.txt`.
   K-Task, Hatch by CJVFX, Pack by CJVFX and CJ Hub all have
   different packages AND different signatures, so they install
   side by side and update independently.
+
+## What's new in 0.10
+
+- **Appearance**: System / Light / Dark (System follows the phone),
+  five accent colours (Blue, Violet, Green, Orange, Pink), a
+  haptic-feedback toggle, and smoother staggered list animations
+  (reduced-motion still respected).
+- **What's new after an update**: shown once on the first open
+  after upgrading, never on first install.
+- **Crash report**: if K-Task crashes, the report is saved on the
+  phone only; Settings → About offers Copy / Share / Delete.
+  Nothing is ever sent automatically.
+- **Scheduled hibernate**: marked apps sleep once a day at a
+  picked time. Safe apps are always skipped. Unattended runs
+  need Root or Shizuku — No root mode is recorded honestly as
+  not run (it needs the screen on and unlocked). Exact timing
+  is used when Android allows it, otherwise the run may be
+  delayed and Settings says so with a button to allow exact.
+- **Quick Settings tile** ("Hibernate marked"): Root/Shizuku
+  run straight from the tile; No root opens K-Task instead.
+  Safe apps are skipped either way.
+- **Honest battery estimates**: with usage access, rows show
+  "Used about X in 7 days (estimate)" from foreground time.
+  No per-app battery percentage is shown — Android does not
+  give one, and K-Task does not invent numbers.
+- **Offline first — works offline, online just makes it
+  better**: hibernating, Safe lists, schedules, the tile and
+  all settings need no connection. Online only helps the
+  once-a-day update check and a user-chosen update download;
+  offline that check is skipped silently, and the last update
+  found is remembered on-device (cache-first).
 
 ## What's new in 0.9
 
@@ -73,7 +104,7 @@ harder to break:
   cleared by the run that slept it, so the count — and the
   bar — come down as runs finish; apps that could not be
   stopped stay marked, ready to try again.
-- **Settings** — Appearance (Automatic / Light / Dark), the way
+- **Settings** — Appearance (System / Light / Dark, accent colour, haptics), the way
   in (Root, Shizuku or No root) with all three setup guides,
   auto-sleep (with a one-line "Last auto-sleep" under the
   switch: when the last screen-off attempt ran and how it
@@ -268,12 +299,11 @@ switch.
 Optional and asked for, never taken: it powers the
 Recommended / No need labels on phones without a Root or
 Shizuku helper, from each app's last-used time (used within
-the last 3 days counts as active). That is all it is used
-for — the hours themselves are never displayed anywhere in
-the app, and no screen-time figure appears on any row.
-Battery percentages per app are **not** shown either —
-Android does not give them to apps, and K-Task does not
-make numbers up.
+the last 3 days counts as active). Since v0.10 it also
+powers the honest row estimate ("Used about X in 7 days
+(estimate)", from foreground time). Battery percentages per
+app are **not** shown — Android does not give them to apps,
+and K-Task does not make numbers up.
 
 ## Updates
 
@@ -350,7 +380,7 @@ Output: `app/build/outputs/apk/debug/app-debug.apk`.
 sh desktop-test/run-tests.sh
 ```
 
-58 checks: SleepLogic (who sleeps, Select all/Clear,
+71 checks: SleepLogic (who sleeps, Select all/Clear,
 hibernated apps never targeted), AppClassifier (the stopped
 flag wins over every other signal; the helper path — running
 reads Recommended, not running reads No need, and helper data
@@ -374,4 +404,6 @@ NoRootLogic (label matching in any casing; the settings-page
 state machine — happy path, already asleep, page never opens,
 button missing, question missing, the no-question phone; the
 run queue honouring a stop between apps; the summary
-wording). All checks pass; the log is in `desktop-test.log`.
+wording), and FeatureLogic (schedule next-trigger, what's-new
+upgrade-only rule, estimate wording with no invented percent,
+crash-report local-only wording, accent clamp). All checks pass; the log is in `desktop-test.log`.

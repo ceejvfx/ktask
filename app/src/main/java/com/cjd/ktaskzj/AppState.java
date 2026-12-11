@@ -32,6 +32,15 @@ public final class AppState {
     private static final String KEY_WARNED = "hibernate_warned";
     private static final String KEY_NOROOT_WARNED = "noroot_warned";
     private static final String KEY_SLEPT_PREFIX = "slept_at_";
+    private static final String KEY_HAPTICS = "haptics_on";
+    private static final String KEY_ACCENT = "accent";
+    private static final String KEY_LAST_SEEN_VERSION = "last_seen_version_code";
+    private static final String KEY_SCHEDULE_ON = "schedule_on";
+    private static final String KEY_SCHEDULE_HOUR = "schedule_hour";
+    private static final String KEY_SCHEDULE_MINUTE = "schedule_minute";
+    private static final String KEY_LAST_SCHEDULE_WHEN = "last_schedule_when";
+    private static final String KEY_LAST_SCHEDULE_RESULT = "last_schedule_result";
+    private static final String KEY_CRASH_REPORT = "last_crash_report";
 
     private AppState() {
     }
@@ -123,7 +132,7 @@ public final class AppState {
     // Settings
     // ------------------------------------------------------------------
 
-    /** 0 = Automatic, 1 = Light, 2 = Dark. */
+    /** 0 = System, 1 = Light, 2 = Dark. */
     public static int appearance(Context ctx) {
         return prefs(ctx).getInt(KEY_APPEARANCE, 0);
     }
@@ -173,5 +182,64 @@ public final class AppState {
 
     public static void markNoRootWarned(Context ctx) {
         prefs(ctx).edit().putBoolean(KEY_NOROOT_WARNED, true).apply();
+    }
+
+    // ------------------------------------------------------------------
+    // v0.10: haptics, accent, what's-new, schedule, crash report
+    // ------------------------------------------------------------------
+
+    public static boolean haptics(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HAPTICS, true);
+    }
+    public static void setHaptics(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_HAPTICS, on).apply();
+    }
+    public static int accent(Context ctx) {
+        return FeatureLogic.clampAccent(prefs(ctx).getInt(KEY_ACCENT, 0));
+    }
+    public static void setAccent(Context ctx, int value) {
+        prefs(ctx).edit().putInt(KEY_ACCENT, FeatureLogic.clampAccent(value)).apply();
+    }
+    public static int lastSeenVersionCode(Context ctx) {
+        return prefs(ctx).getInt(KEY_LAST_SEEN_VERSION, 0);
+    }
+    public static void setLastSeenVersionCode(Context ctx, int code) {
+        prefs(ctx).edit().putInt(KEY_LAST_SEEN_VERSION, code).apply();
+    }
+    public static boolean scheduleOn(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_SCHEDULE_ON, false);
+    }
+    public static void setScheduleOn(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_SCHEDULE_ON, on).apply();
+    }
+    public static int scheduleHour(Context ctx) {
+        return prefs(ctx).getInt(KEY_SCHEDULE_HOUR, 23);
+    }
+    public static int scheduleMinute(Context ctx) {
+        return prefs(ctx).getInt(KEY_SCHEDULE_MINUTE, 0);
+    }
+    public static void setScheduleTime(Context ctx, int hour, int minute) {
+        prefs(ctx).edit().putInt(KEY_SCHEDULE_HOUR, hour)
+                .putInt(KEY_SCHEDULE_MINUTE, minute).apply();
+    }
+    public static void recordLastSchedule(Context ctx, String result) {
+        prefs(ctx).edit().putLong(KEY_LAST_SCHEDULE_WHEN, System.currentTimeMillis())
+                .putString(KEY_LAST_SCHEDULE_RESULT, result).apply();
+    }
+    public static long lastScheduleWhen(Context ctx) {
+        return prefs(ctx).getLong(KEY_LAST_SCHEDULE_WHEN, 0);
+    }
+    public static String lastScheduleResult(Context ctx) {
+        return prefs(ctx).getString(KEY_LAST_SCHEDULE_RESULT, "");
+    }
+    /** Local only — shown in Settings for copy/share, never sent. */
+    public static void saveCrashReport(Context ctx, String report) {
+        prefs(ctx).edit().putString(KEY_CRASH_REPORT, report).commit();
+    }
+    public static String crashReport(Context ctx) {
+        return prefs(ctx).getString(KEY_CRASH_REPORT, "");
+    }
+    public static void clearCrashReport(Context ctx) {
+        prefs(ctx).edit().remove(KEY_CRASH_REPORT).apply();
     }
 }

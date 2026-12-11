@@ -3,6 +3,7 @@ package com.cjd.ktaskzj;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -56,6 +57,9 @@ final class UiAnim {
             if (!on() || !view.isEnabled()) return false;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    if (AppState.haptics(view.getContext())) {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    }
                     view.setPivotX(view.getWidth() / 2f);
                     view.setPivotY(view.getHeight() / 2f);
                     view.animate().cancel();
@@ -215,5 +219,21 @@ final class UiAnim {
         });
         anim.start();
         v.animate().alpha(0f).setDuration(220).setInterpolator(EASE_OUT).start();
+    }
+
+    /** Gentle staggered fade/rise for the first rows after a load.
+     *  Capped so long lists on weak phones stay smooth. */
+    static void staggerIn(ViewGroup group) {
+        if (!on()) return;
+        int n = Math.min(group.getChildCount(), 14);
+        for (int i = 0; i < n; i++) {
+            View child = group.getChildAt(i);
+            child.animate().cancel();
+            child.setAlpha(0f);
+            child.setTranslationY(dp(child, 12));
+            child.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(i * 28L)
+                    .setDuration(260).setInterpolator(EASE_OUT).start();
+        }
     }
 }
