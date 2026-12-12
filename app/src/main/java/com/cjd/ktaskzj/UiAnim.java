@@ -253,8 +253,8 @@ final class UiAnim {
         v.setPivotX(v.getWidth() / 2f);
         v.setPivotY(v.getHeight() / 2f);
         if (!on()) return null;
-        ValueAnimator anim = ValueAnimator.ofFloat(1f, 1.14f);
-        anim.setDuration(420);
+        ValueAnimator anim = ValueAnimator.ofFloat(1f, 1.07f);
+        anim.setDuration(650);
         anim.setRepeatMode(ValueAnimator.REVERSE);
         anim.setRepeatCount(ValueAnimator.INFINITE);
         anim.setInterpolator(EASE_OUT);
@@ -296,7 +296,7 @@ final class UiAnim {
         v.setScaleY(0.4f);
         v.animate().alpha(1f).scaleX(1f).scaleY(1f)
                 .setDuration(300)
-                .setInterpolator(new OvershootInterpolator(2.2f)).start();
+                .setInterpolator(new OvershootInterpolator(1.2f)).start();
     }
 
     /** Short side-to-side shake: this app is still awake. */
@@ -306,9 +306,9 @@ final class UiAnim {
             v.setTranslationX(0f);
             return;
         }
-        int d = dp(v, 6);
+        int d = dp(v, 3);
         ValueAnimator anim = ValueAnimator.ofFloat(0f, -d, d, -d * 0.6f, d * 0.6f, 0f);
-        anim.setDuration(340);
+        anim.setDuration(260);
         anim.setInterpolator(EASE_OUT);
         anim.addUpdateListener(a -> v.setTranslationX((Float) a.getAnimatedValue()));
         anim.start();
@@ -335,7 +335,7 @@ final class UiAnim {
                 .setInterpolator(EASE_OUT)
                 .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f)
                         .setDuration(420)
-                        .setInterpolator(new OvershootInterpolator(2.6f))
+                        .setInterpolator(new OvershootInterpolator(1.4f))
                         .start())
                 .start();
     }
