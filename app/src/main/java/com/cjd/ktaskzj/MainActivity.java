@@ -401,10 +401,10 @@ public class MainActivity extends Activity {
         c.setOrientation(LinearLayout.VERTICAL);
         c.setBackgroundResource(R.drawable.card_bg);
         c.setElevation(dp(2));
-        c.setPadding(dp(18), dp(18), dp(18), dp(18));
+        c.setPadding(dp(14), dp(12), dp(14), dp(12));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(12);
+        lp.topMargin = dp(8);
         c.setLayoutParams(lp);
         return c;
     }
@@ -417,10 +417,10 @@ public class MainActivity extends Activity {
         b.setTextColor(colorAttr(R.attr.appAccentInk));
         b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         b.setBackgroundResource(R.drawable.btn_primary);
-        b.setPadding(dp(16), dp(12), dp(16), dp(12));
+        b.setPadding(dp(14), dp(9), dp(14), dp(9));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(12);
+        lp.topMargin = dp(8);
         b.setLayoutParams(lp);
         UiAnim.pressable(b);
         return b;
@@ -433,10 +433,10 @@ public class MainActivity extends Activity {
         b.setTextSize(15);
         b.setTextColor(colorAttr(R.attr.appInk));
         b.setBackgroundResource(R.drawable.btn_soft);
-        b.setPadding(dp(16), dp(10), dp(16), dp(10));
+        b.setPadding(dp(14), dp(7), dp(14), dp(7));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(10);
+        lp.topMargin = dp(6);
         b.setLayoutParams(lp);
         UiAnim.pressable(b);
         return b;
@@ -446,7 +446,7 @@ public class MainActivity extends Activity {
         TextView t = text(s, 17, R.attr.appInk, true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(20);
+        lp.topMargin = dp(14);
         lp.bottomMargin = dp(2);
         t.setLayoutParams(lp);
         return t;
@@ -460,11 +460,35 @@ public class MainActivity extends Activity {
         t.setLetterSpacing(0.06f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(20);
+        lp.topMargin = dp(10);
         lp.bottomMargin = dp(2);
         lp.leftMargin = dp(4);
         t.setLayoutParams(lp);
         return t;
+    }
+
+
+    /** Less scrolling (v0.13): a tappable section header that
+     *  expands/collapses its body. Secondary settings start
+     *  collapsed; nothing is removed, one tap shows it. */
+    private LinearLayout collapsibleSection(LinearLayout parent,
+            String title, boolean startExpanded) {
+        TextView head = sectionTitle(title + (startExpanded ? "  \u25be" : "  \u25b8"));
+        head.setClickable(true);
+        UiAnim.pressable(head);
+        parent.addView(head);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setVisibility(startExpanded ? View.VISIBLE : View.GONE);
+        parent.addView(body);
+        final boolean[] open = {startExpanded};
+        head.setOnClickListener(v -> {
+            open[0] = !open[0];
+            body.setVisibility(open[0] ? View.VISIBLE : View.GONE);
+            head.setText(title.toUpperCase() + (open[0] ? "  \u25be" : "  \u25b8"));
+        });
+        head.setText(title.toUpperCase() + (startExpanded ? "  \u25be" : "  \u25b8"));
+        return body;
     }
 
     private View divider() {
@@ -496,7 +520,7 @@ public class MainActivity extends Activity {
         scrollMain.setFillViewport(true);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(18), dp(20), dp(210));
+        content.setPadding(dp(16), dp(12), dp(16), dp(168));
         content.addView(pageApps);
         content.addView(pageSettings);
         content.addView(pageAccess);
@@ -522,7 +546,7 @@ public class MainActivity extends Activity {
         lp.gravity = Gravity.BOTTOM;
         lp.leftMargin = dp(16);
         lp.rightMargin = dp(16);
-        lp.bottomMargin = dp(88);
+        lp.bottomMargin = dp(78);
         actionBar.setLayoutParams(lp);
 
         tvActionNote = text("", 13, R.attr.appInkSoft, false);
@@ -570,7 +594,7 @@ public class MainActivity extends Activity {
         tabBar.setElevation(dp(6));
         tabBar.setPadding(dp(6), dp(6), dp(6), dp(6));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(64));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
         lp.gravity = Gravity.BOTTOM;
         lp.leftMargin = dp(16);
         lp.rightMargin = dp(16);
@@ -868,18 +892,26 @@ public class MainActivity extends Activity {
         pageApps = new LinearLayout(this);
         pageApps.setOrientation(LinearLayout.VERTICAL);
 
-        TextView title = text("K-Task by CJVFX", 34, R.attr.appInk, true);
-        pageApps.addView(title);
-        TextView sub = text("Put apps to sleep. Save your battery.",
-                15, R.attr.appInkSoft, false);
-        pageApps.addView(sub);
-        pageApps.addView(text("Works offline \u2014 online just makes it better",
-                13, R.attr.appAccent, true));
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text("K-Task by CJVFX", 26, R.attr.appInk, true);
+        titleRow.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView helpBtn = text("Help", 15, R.attr.appAccent, true);
+        helpBtn.setPadding(dp(12), dp(8), dp(4), dp(8));
+        helpBtn.setClickable(true);
+        helpBtn.setOnClickListener(v -> showTutorial(TUT_HELP, null));
+        UiAnim.pressable(helpBtn);
+        titleRow.addView(helpBtn);
+        pageApps.addView(titleRow);
+        pageApps.addView(text("Put apps to sleep. Works offline.",
+                13, R.attr.appInkSoft, false));
 
         mascot = new MiniMascotView(this);
-        LinearLayout.LayoutParams mascotLp = new LinearLayout.LayoutParams(dp(120), dp(120));
+        LinearLayout.LayoutParams mascotLp = new LinearLayout.LayoutParams(dp(56), dp(56));
         mascotLp.gravity = Gravity.CENTER_HORIZONTAL;
-        mascotLp.topMargin = dp(6);
+        mascotLp.topMargin = dp(2);
         mascot.setLayoutParams(mascotLp);
         pageApps.addView(mascot);
 
@@ -960,9 +992,8 @@ public class MainActivity extends Activity {
         accessBanner = card();
         accessBanner.addView(text("One more step before sleeping apps",
                 16, R.attr.appInk, true));
-        tvAccessBannerBody = text("Putting other apps to sleep needs a way in: "
-                + "Root, Shizuku, or No root. Set one up and this app can do "
-                + "its work.", 14, R.attr.appInkSoft, false);
+        tvAccessBannerBody = text("", 13, R.attr.appInkSoft, false);
+        tvAccessBannerBody.setVisibility(View.GONE);
         accessBanner.addView(tvAccessBannerBody);
         Button btnAccess = primaryButton("Choose a way in");
         btnAccess.setOnClickListener(v -> openAccess(false));
@@ -976,12 +1007,6 @@ public class MainActivity extends Activity {
         labelCard = card();
         labelCard.addView(text("See which apps are worth sleeping",
                 16, R.attr.appInk, true));
-        labelCard.addView(text("Every app can carry a label — Recommended, "
-                + "No need, or Hibernated. With Root or Shizuku, K-Task "
-                + "also shows how much memory each app is using. Without "
-                + "them, allow usage access and the labels work from each "
-                + "app's recent activity instead — the same labels, in "
-                + "every mode.", 14, R.attr.appInkSoft, false));
         Button btnLabelAccess = primaryButton("Choose a way in");
         btnLabelAccess.setOnClickListener(v -> openAccess(false));
         labelCard.addView(btnLabelAccess);
@@ -997,7 +1022,7 @@ public class MainActivity extends Activity {
         toolsRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams toolsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        toolsLp.topMargin = dp(18);
+        toolsLp.topMargin = dp(10);
         toolsRow.setLayoutParams(toolsLp);
         etSearch = new EditText(this);
         etSearch.setHint("Search your apps");
@@ -1034,18 +1059,16 @@ public class MainActivity extends Activity {
         appListBox.setOrientation(LinearLayout.VERTICAL);
         pageApps.addView(appListBox);
 
-        pageApps.addView(groupHeader("Safe"));
-        tvSafeNote = text("Safe apps are never put to sleep. Some apps start out Safe "
-                + "so you never miss a message or an alarm — you can change any of them "
-                + "with a long press.", 13, R.attr.appInkSoft, false);
-        pageApps.addView(tvSafeNote);
+        LinearLayout safeSection = collapsibleSection(pageApps, "Safe", false);
+        tvSafeNote = text("Never put to sleep. Long-press to change.", 13, R.attr.appInkSoft, false);
+        safeSection.addView(tvSafeNote);
         safeListBox = new LinearLayout(this);
         safeListBox.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams safeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         safeLp.topMargin = dp(8);
         safeListBox.setLayoutParams(safeLp);
-        pageApps.addView(safeListBox);
+        safeSection.addView(safeListBox);
     }
 
     private void onNextStepTapped() {
@@ -1080,33 +1103,19 @@ public class MainActivity extends Activity {
     private void buildSettingsPage() {
         pageSettings = new LinearLayout(this);
         pageSettings.setOrientation(LinearLayout.VERTICAL);
-        pageSettings.addView(text("Settings", 34, R.attr.appInk, true));
-        pageSettings.addView(text("Start with Help or a way in. "
-                + "Everything else is optional.",
-                14, R.attr.appInkSoft, false));
+        pageSettings.addView(text("Settings", 26, R.attr.appInk, true));
+        pageSettings.addView(text("Help first. The rest is optional.", 13, R.attr.appInkSoft, false));
+        LinearLayout section = pageSettings;
 
-        pageSettings.addView(sectionTitle("Help"));
+        section = collapsibleSection(pageSettings, "Help", true);
         LinearLayout help = card();
-        help.addView(text("How K-Task works", 16, R.attr.appInk, true));
-        help.addView(text("Simple steps: choose a way in, pick "
-                + "apps, tap Hibernate. Plus what No root, Shizuku "
-                + "and Root mean, and what Safe does.",
-                14, R.attr.appInkSoft, false));
-        Button btnHelp = primaryButton("Read the simple guide");
+        Button btnHelp = primaryButton("Help");
         btnHelp.setOnClickListener(v -> showTutorial(TUT_HELP, null));
         help.addView(btnHelp);
-        Button btnIntroAgain = softButton("See the first-run guide again");
-        btnIntroAgain.setOnClickListener(v -> showOverlay(overlayIntro));
-        help.addView(btnIntroAgain);
-        pageSettings.addView(help);
+        section.addView(help);
 
-        pageSettings.addView(sectionTitle("Way in"));
+        section = collapsibleSection(pageSettings, "Way in", true);
         LinearLayout access = card();
-        access.addView(text("How K-Task puts apps to sleep", 16, R.attr.appInk, true));
-        access.addView(text("Pick one: No root for most phones, "
-                + "Shizuku for speed without root, or Root "
-                + "only for rooted phones.",
-                14, R.attr.appInkSoft, false));
         tvAccessMode = text("", 14, R.attr.appInk, true);
         LinearLayout.LayoutParams modeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1125,9 +1134,9 @@ public class MainActivity extends Activity {
         Button btnNoRootGuideSettings = softButton("How No root mode works");
         btnNoRootGuideSettings.setOnClickListener(v -> showTutorial(TUT_NOROOT, null));
         access.addView(btnNoRootGuideSettings);
-        pageSettings.addView(access);
+        section.addView(access);
 
-        pageSettings.addView(sectionTitle("Auto-sleep"));
+        section = collapsibleSection(pageSettings, "Auto-sleep", false);
         LinearLayout auto = card();
         LinearLayout autoRow = switchRow("Sleep when the screen turns off",
                 "Marked apps are put to sleep every time the display goes off.");
@@ -1160,7 +1169,7 @@ public class MainActivity extends Activity {
         tvLastAutoSleep.setLayoutParams(lastLp);
         tvLastAutoSleep.setVisibility(View.GONE);
         auto.addView(tvLastAutoSleep);
-        pageSettings.addView(auto);
+        section.addView(auto);
 
         LinearLayout schedule = card();
         LinearLayout scheduleRow = switchRow("Hibernate on a schedule",
@@ -1201,9 +1210,9 @@ public class MainActivity extends Activity {
                 + "from your tile editor to sleep marked apps from anywhere. "
                 + "Safe apps are skipped there too.",
                 13, R.attr.appInkSoft, false));
-        pageSettings.addView(schedule);
+        section.addView(schedule);
 
-        pageSettings.addView(sectionTitle("Battery"));
+        section = collapsibleSection(pageSettings, "Battery", false);
         LinearLayout battery = card();
         battery.addView(text("Let K-Task keep running", 16, R.attr.appInk, true));
         battery.addView(text("Some phones stop apps in the background to save battery. "
@@ -1221,9 +1230,9 @@ public class MainActivity extends Activity {
         Button btnUsage = softButton("Allow usage access");
         btnUsage.setOnClickListener(v -> openUsageAccessSettings());
         battery.addView(btnUsage);
-        pageSettings.addView(battery);
+        section.addView(battery);
 
-        pageSettings.addView(sectionTitle("Appearance"));
+        section = collapsibleSection(pageSettings, "Appearance", false);
         LinearLayout appearance = card();
         LinearLayout seg = new LinearLayout(this);
         seg.setOrientation(LinearLayout.HORIZONTAL);
@@ -1300,9 +1309,9 @@ public class MainActivity extends Activity {
         hapticLp.topMargin = dp(14);
         hapticRow.setLayoutParams(hapticLp);
         appearance.addView(hapticRow);
-        pageSettings.addView(appearance);
+        section.addView(appearance);
 
-        pageSettings.addView(sectionTitle("Offline first"));
+        section = collapsibleSection(pageSettings, "Offline first", false);
         LinearLayout offline = card();
         offline.addView(text("Works offline \u2014 online just makes it better",
                 16, R.attr.appInk, true));
@@ -1314,9 +1323,9 @@ public class MainActivity extends Activity {
                 + "and you are never nagged. The last update found is remembered "
                 + "on the phone, so its card still shows offline.",
                 14, R.attr.appInkSoft, false));
-        pageSettings.addView(offline);
+        section.addView(offline);
 
-        pageSettings.addView(sectionTitle("About"));
+        section = collapsibleSection(pageSettings, "About", false);
         LinearLayout about = card();
         about.addView(text("K-Task by CJVFX", 16, R.attr.appInk, true));
         tvAboutVersion = text("", 14, R.attr.appInkSoft, false);
@@ -1355,7 +1364,7 @@ public class MainActivity extends Activity {
         about.addView(divider());
         about.addView(text("Made by Carl Justine Dagohoy", 14, R.attr.appInk, true));
         about.addView(text("CJVFX", 13, R.attr.appInkSoft, false));
-        pageSettings.addView(about);
+        section.addView(about);
     }
 
     /** A title + line + iOS switch row; the Switch is the row's tag. */
@@ -2090,15 +2099,15 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBackgroundResource(R.drawable.card_bg);
         row.setElevation(dp(2));
-        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        row.setPadding(dp(12), dp(8), dp(12), dp(8));
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = dp(8);
+        rowLp.topMargin = dp(6);
         row.setLayoutParams(rowLp);
 
         ImageView icon = new ImageView(this);
         if (e.icon != null) icon.setImageDrawable(e.icon);
-        icon.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
+        icon.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
         row.addView(icon);
 
         LinearLayout texts = new LinearLayout(this);
@@ -3410,7 +3419,7 @@ public class MainActivity extends Activity {
             }
             new AlertDialog.Builder(this)
                     .setTitle("What's new in " + info.versionName)
-                    .setMessage(FeatureLogic.WHATS_NEW_0_12)
+                    .setMessage(FeatureLogic.WHATS_NEW_0_13)
                     .setPositiveButton("Nice", null)
                     .setOnDismissListener(d ->
                             AppState.setLastSeenVersionCode(this, code))
