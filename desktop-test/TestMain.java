@@ -541,7 +541,7 @@ public class TestMain {
                 "crash report local-only wording");
         check(FeatureLogic.clampAccent(99) == 0 && FeatureLogic.clampAccent(3) == 3,
                 "accent clamp");
-        check(FeatureLogic.WHATS_NEW_0_12.contains("Works offline"),
+        check(FeatureLogic.WHATS_NEW_0_13.contains("Works offline") && FeatureLogic.WHATS_NEW_0_13.contains("Less scrolling") && FeatureLogic.WHATS_NEW_0_13.contains("Help"),
                 "what's-new carries offline-first line");
     }
 
