@@ -6,15 +6,14 @@ import java.util.Locale;
 /** Pure decisions for the v0.10 feature wave, desktop-testable. */
 public final class FeatureLogic {
     public static final String[] ACCENT_NAMES = {"Blue", "Violet", "Green", "Orange", "Pink"};
-    public static final String WHATS_NEW_0_12 =
-            "\u2022 Clearer start: the Apps tab now shows one next step "
-            + "\u2014 choose a way in, select recommended apps, or "
-            + "Hibernate \u2014 and Settings starts with Help.\n"
-            + "\u2022 Simple guide in plain English, No root first "
-            + "(best for most phones), and empty lists now offer "
-            + "the next action instead of a dead end.\n"
-            + "\u2022 Calmer sleep/kill animation \u2014 same honest "
-            + "per-app states, gentler motion.\n"
+    public static final String WHATS_NEW_0_13 =
+            "\u2022 Less scrolling: compact header and app rows, "
+            + "the Safe list and secondary Settings sections "
+            + "start collapsed (tap a heading to open), and the "
+            + "Hibernate bar stays stuck above the tabs.\n"
+            + "\u2022 Help lives behind one Help button on the "
+            + "Apps tab and in Settings \u2014 main screens keep "
+            + "only a tiny hint.\n"
             + "\u2022 Works offline \u2014 online just makes it better "
             + "(update checks only).";
 
