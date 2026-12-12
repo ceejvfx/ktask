@@ -11,6 +11,7 @@ import com.cjd.ktaskzj.ShellServer;
 import com.cjd.ktaskzj.FeatureLogic;
 import com.cjd.ktaskzj.GuideLogic;
 import com.cjd.ktaskzj.BackNav;
+import com.cjd.ktaskzj.ReportLogic;
 import com.cjd.ktaskzj.SleepLogic;
 
 import java.io.IOException;
@@ -100,6 +101,7 @@ public class TestMain {
         testFeatureLogic();
         testGuideLogic();
         testBackNav();
+        testReportLogic();
         System.out.println(failures == 0
                 ? "ALL CHECKS PASSED"
                 : failures + " CHECK(S) FAILED");
@@ -576,5 +578,36 @@ public class TestMain {
                 && GuideLogic.HELP_TEXT.contains("No root")
                 && GuideLogic.HELP_TEXT.contains("Works offline"),
                 "guide labels plain, offline honest");
+    }
+
+    private static void testReportLogic() {
+        System.out.println("ReportLogic (report a problem):");
+        check(ReportLogic.SUPPORT_EMAIL.equals(
+                "carljustinedagohoy@gmail.com"),
+                "reports addressed to the developer");
+        check(!ReportLogic.readyToSend("")
+                && !ReportLogic.readyToSend("  ")
+                && ReportLogic.readyToSend("It froze"),
+                "description required before sending");
+        check(ReportLogic.subject("K-Task by CJVFX", "1.2", 0, "",
+                "It froze\nmore").equals(
+                "[K-Task by CJVFX v1.2] Bug report: It froze"),
+                "subject falls back to first line");
+        String body = ReportLogic.body("K-Task by CJVFX", 1, "Dark mode",
+                "Please add it", "", "", false,
+                "App: K-Task by CJVFX 1.2 (3)");
+        check(body.contains("Suggestion for K-Task by CJVFX")
+                && body.contains("What happened")
+                && !body.contains("Steps to reproduce")
+                && !body.contains("Screenshot:")
+                && !body.contains("Reply to")
+                && body.contains("App: K-Task by CJVFX 1.2 (3)"),
+                "optional parts omitted when not given");
+        String full = ReportLogic.body("K-Task by CJVFX", 0, "", "Broke",
+                "1. Tap", "me@example.com", true, "Phone: X");
+        check(full.contains("Steps to reproduce")
+                && full.contains("Screenshot: attached")
+                && full.contains("me@example.com"),
+                "optional parts included when given");
     }
 }

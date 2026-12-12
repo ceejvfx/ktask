@@ -441,6 +441,64 @@ public class MainActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
+    /** A ScrollView whose height never passes ~58% of the
+     *  screen, so a long dialog body scrolls inside its card
+     *  instead of pushing the title/buttons off screen. */
+    private ScrollView cappedScrollView() {
+        return new ScrollView(this) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int max = (int) (getResources().getDisplayMetrics()
+                        .heightPixels * 0.58f);
+                super.onMeasure(widthSpec, View.MeasureSpec
+                        .makeMeasureSpec(max, View.MeasureSpec.AT_MOST));
+            }
+        };
+    }
+
+    /** Long dialog text in a capped ScrollView; the dialog's
+     *  own title and buttons stay pinned and visible. */
+    private View scrollableDialogBody(CharSequence body) {
+        ScrollView scroll = cappedScrollView();
+        TextView text = new TextView(this);
+        text.setText(body);
+        text.setTextSize(15);
+        text.setTextColor(colorAttr(R.attr.appInkSoft));
+        text.setPadding(dp(24), dp(6), dp(24), dp(8));
+        scroll.addView(text);
+        return scroll;
+    }
+
+    /** Update popup: only the what's-new text scrolls (capped);
+     *  label, download progress and status stay pinned below
+     *  it, and the dialog buttons stay on screen. */
+    private void scrollPopupWhatsNew(View content, TextView whats) {
+        if (!(content instanceof LinearLayout)) return;
+        LinearLayout box = (LinearLayout) content;
+        int index = box.indexOfChild(whats);
+        if (index < 0) return;
+        box.removeView(whats);
+        ScrollView scroll = cappedScrollView();
+        scroll.addView(whats);
+        box.addView(scroll, index, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    /** Every dialog can be left the same ways: its button,
+     *  Back, or a tap outside. */
+    private void makeDismissible(AlertDialog dialog) {
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(true);
+    }
+
+    private AlertDialog showDismissible(AlertDialog.Builder builder) {
+        AlertDialog dialog = builder.create();
+        makeDismissible(dialog);
+        dialog.show();
+        return dialog;
+    }
+
     private TextView text(String s, float sp, int colorAttr, boolean bold) {
         TextView t = new TextView(this);
         t.setText(s);
@@ -1169,6 +1227,15 @@ public class MainActivity extends Activity {
         Button btnHelp = primaryButton("Help");
         btnHelp.setOnClickListener(v -> showTutorial(TUT_HELP, null));
         help.addView(btnHelp);
+        Button btnReport = softButton("Report a problem");
+        btnReport.setOnClickListener(v -> startActivity(
+                new Intent(this, ReportActivity.class)));
+        help.addView(btnReport);
+        help.addView(text("Found a bug, or have a suggestion? "
+                + "Write it here and send it by email \u2014 "
+                + "nothing leaves your phone until you press "
+                + "Send in your email app.",
+                13, R.attr.appInkSoft, false));
         section.addView(help);
 
         section = collapsibleSection(pageSettings, "Way in", true);
@@ -1240,13 +1307,18 @@ public class MainActivity extends Activity {
         });
         schedule.addView(scheduleRow);
         btnScheduleTime = softButton("Time: 11:00 PM");
-        btnScheduleTime.setOnClickListener(v -> new TimePickerDialog(this,
+        btnScheduleTime.setOnClickListener(v -> {
+            TimePickerDialog picker = new TimePickerDialog(this,
                 (view, hour, minute) -> {
                     AppState.setScheduleTime(this, hour, minute);
                     ScheduleManager.sync(this);
                     refreshSettings();
                 }, AppState.scheduleHour(this), AppState.scheduleMinute(this),
-                false).show());
+                false);
+            picker.setCancelable(true);
+            picker.setCanceledOnTouchOutside(true);
+            picker.show();
+        });
         schedule.addView(btnScheduleTime);
         tvScheduleNote = text("", 13, R.attr.appInkSoft, false);
         schedule.addView(tvScheduleNote);
@@ -2432,7 +2504,7 @@ public class MainActivity extends Activity {
         items.add(isSafe ? "Take off the Safe list" : "Mark as Safe");
         if (!isSafe) items.add("Open the app");
         String[] labels = items.toArray(new String[0]);
-        new AlertDialog.Builder(this)
+        showDismissible(new AlertDialog.Builder(this)
                 .setTitle(e.name)
                 .setItems(labels, (dialog, which) -> {
                     String picked = labels[which];
@@ -2455,7 +2527,7 @@ public class MainActivity extends Activity {
                         openApp(e.pkg);
                     }
                 })
-                .show();
+                );
     }
 
     private void openApp(String pkg) {
@@ -2525,15 +2597,15 @@ public class MainActivity extends Activity {
             return;
         }
         if (!PrivAccess.isSetUp(this)) {
-            new AlertDialog.Builder(this)
+            showDismissible(new AlertDialog.Builder(this)
                     .setTitle("One more step")
-                    .setMessage("Putting apps to sleep needs a way in: Root, "
+                    .setView(scrollableDialogBody("Putting apps to sleep needs a way in: Root, "
                             + "Shizuku, or No root. Set one up first — it only "
-                            + "takes a moment.")
+                            + "takes a moment."))
                     .setPositiveButton("Choose a way in",
                             (d, w) -> openAccess(false))
                     .setNegativeButton("Not now", null)
-                    .show();
+                    );
             return;
         }
         if (PrivAccess.MODE_NOROOT.equals(PrivAccess.mode(this))) {
@@ -2542,19 +2614,19 @@ public class MainActivity extends Activity {
         }
         if (!AppState.hibernateWarned(this)) {
             pendingTargets = targets;
-            new AlertDialog.Builder(this)
+            showDismissible(new AlertDialog.Builder(this)
                     .setTitle("Before the first sleep")
-                    .setMessage("Apps you put to sleep stop completely. Their "
+                    .setView(scrollableDialogBody("Apps you put to sleep stop completely. Their "
                             + "messages, alarms and updates pause until you open "
                             + "them again.\n\nSafe apps are never slept, and you "
-                            + "can wake any app just by opening it.")
+                            + "can wake any app just by opening it."))
                     .setPositiveButton("Sleep them", (d, w) -> {
                         AppState.markHibernateWarned(this);
                         runHibernate(pendingTargets);
                         pendingTargets = null;
                     })
                     .setNegativeButton("Cancel", null)
-                    .show();
+                    );
             return;
         }
         runHibernate(targets);
@@ -2601,14 +2673,14 @@ public class MainActivity extends Activity {
                     btnHibernate.setEnabled(true);
                     endRunChrome();
                     if (mascot != null) mascot.setMood(MiniMascotView.Mood.ERROR);
-                    new AlertDialog.Builder(this)
+                    showDismissible(new AlertDialog.Builder(this)
                             .setTitle("Sleeping did not start")
-                            .setMessage(failed == null
-                                    ? "The helper could not be reached." : failed)
+                            .setView(scrollableDialogBody(failed == null
+                                    ? "The helper could not be reached." : failed))
                             .setPositiveButton("Choose a way in",
                                     (d, w) -> openAccess(false))
                             .setNegativeButton("Close", null)
-                            .show();
+                            );
                     renderAppList();
                     return;
                 }
@@ -2636,12 +2708,12 @@ public class MainActivity extends Activity {
                     btnHibernate.setEnabled(true);
                     endRunChrome();
                     renderAppList();
-                    new AlertDialog.Builder(this)
+                    showDismissible(new AlertDialog.Builder(this)
                             .setTitle("Done")
-                            .setMessage(HibernateEngine.summary(done, names)
-                                    + ".\n\nSlept apps wake when you open them.")
+                            .setView(scrollableDialogBody(HibernateEngine.summary(done, names)
+                                    + ".\n\nSlept apps wake when you open them."))
                             .setPositiveButton("OK", null)
-                            .show();
+                            );
                 }, UiAnim.on() ? 900 : 120);
             });
         }, "ktaskzj-hibernate");
@@ -2662,27 +2734,27 @@ public class MainActivity extends Activity {
         if (PrivAccess.MODE_NOROOT.equals(PrivAccess.mode(this))) {
             // No root mode can force-stop, but Recents is beyond
             // it — say so before, not after.
-            new AlertDialog.Builder(this)
+            showDismissible(new AlertDialog.Builder(this)
                     .setTitle("Kill " + e.name + "?")
-                    .setMessage("In No root mode, Kill can only force-stop "
+                    .setView(scrollableDialogBody("In No root mode, Kill can only force-stop "
                             + e.name + " — taking an app out of Recents needs "
-                            + "Root or Shizuku. It wakes when you open it again.")
+                            + "Root or Shizuku. It wakes when you open it again."))
                     .setPositiveButton("Kill", (d, w) -> {
                         List<String> one = new ArrayList<>();
                         one.add(e.pkg);
                         startNoRootFlow(one, "kill");
                     })
                     .setNegativeButton("Cancel", null)
-                    .show();
+                    );
             return;
         }
-        new AlertDialog.Builder(this)
+        showDismissible(new AlertDialog.Builder(this)
                 .setTitle("Kill " + e.name + "?")
-                .setMessage("This stops " + e.name + " completely and takes it out "
-                        + "of your Recents screen. It wakes when you open it again.")
+                .setView(scrollableDialogBody("This stops " + e.name + " completely and takes it out "
+                        + "of your Recents screen. It wakes when you open it again."))
                 .setPositiveButton("Kill", (d, w) -> runKill(e))
                 .setNegativeButton("Cancel", null)
-                .show();
+                );
     }
 
     private void runKill(final AppEntry e) {
@@ -2762,36 +2834,36 @@ public class MainActivity extends Activity {
             return;
         }
         if (!PrivAccess.accessibilityEnabled(this)) {
-            new AlertDialog.Builder(this)
+            showDismissible(new AlertDialog.Builder(this)
                     .setTitle("Turn on the sleep helper")
-                    .setMessage("No root mode needs K-Task's accessibility "
+                    .setView(scrollableDialogBody("No root mode needs K-Task's accessibility "
                             + "helper: it is what taps Force stop on each app's "
                             + "settings page for you. Android only lets you turn "
-                            + "it on yourself, in the system settings.")
+                            + "it on yourself, in the system settings."))
                     .setPositiveButton("How to turn it on",
                             (d, w) -> showTutorial(TUT_NOROOT, null))
                     .setNegativeButton("Not now", null)
-                    .show();
+                    );
             return;
         }
         if (!AppState.hibernateWarned(this) || !AppState.noRootWarned(this)) {
-            new AlertDialog.Builder(this)
+            showDismissible(new AlertDialog.Builder(this)
                     .setTitle("Before the first sleep")
-                    .setMessage("Apps you put to sleep stop completely. Their "
+                    .setView(scrollableDialogBody("Apps you put to sleep stop completely. Their "
                             + "messages, alarms and updates pause until you open "
                             + "them again.\n\nSafe apps are never slept, and you "
                             + "can wake any app just by opening it.\n\n"
                             + "No root mode works by opening each app's Settings "
                             + "page and tapping Force stop for you. Your screen "
                             + "will flip through Settings pages while this works. "
-                            + "Please don't touch your phone until it finishes.")
+                            + "Please don't touch your phone until it finishes."))
                     .setPositiveButton("Sleep them", (d, w) -> {
                         AppState.markHibernateWarned(this);
                         AppState.markNoRootWarned(this);
                         startNoRootRun(targets, type);
                     })
                     .setNegativeButton("Cancel", null)
-                    .show();
+                    );
             return;
         }
         startNoRootRun(targets, type);
@@ -2981,14 +3053,15 @@ public class MainActivity extends Activity {
         NoRootRun.markSummaryShown();
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(NoRootRun.stoppedEarly() ? "Stopped" : "Done")
-                .setMessage(NoRootRun.summary()
-                        + ".\n\nSlept apps wake when you open them.")
+                .setView(scrollableDialogBody(NoRootRun.summary()
+                        + ".\n\nSlept apps wake when you open them."))
                 .setPositiveButton("OK", null)
                 .create();
         dialog.setOnDismissListener(d -> {
             if (noRootSummaryDialog == dialog) noRootSummaryDialog = null;
         });
         noRootSummaryDialog = dialog;
+        makeDismissible(dialog);
         dialog.show();
     }
 
@@ -3351,6 +3424,7 @@ public class MainActivity extends Activity {
         TextView whats = content.findViewById(R.id.tvPopupWhatsNew);
         whats.setVisibility(hasNews ? View.VISIBLE : View.GONE);
         if (hasNews) whats.setText(e.whatsNew);
+        scrollPopupWhatsNew(content, whats);
 
         String title = e.versionName != null && !e.versionName.trim().isEmpty()
                 ? "K-Task v" + e.versionName
@@ -3368,6 +3442,7 @@ public class MainActivity extends Activity {
             }
         });
         updateDialog = dialog;
+        makeDismissible(dialog);
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
                 v -> onPopupUpdateNow(e, dialog, content));
@@ -3478,13 +3553,13 @@ public class MainActivity extends Activity {
                 AppState.setLastSeenVersionCode(this, code);
                 return;
             }
-            new AlertDialog.Builder(this)
+            showDismissible(new AlertDialog.Builder(this)
                     .setTitle("What's new in " + info.versionName)
-                    .setMessage(FeatureLogic.WHATS_NEW_0_14)
+                    .setView(scrollableDialogBody(FeatureLogic.WHATS_NEW_0_16))
                     .setPositiveButton("Nice", null)
                     .setOnDismissListener(d ->
                             AppState.setLastSeenVersionCode(this, code))
-                    .show();
+                    );
         } catch (Exception ignored) {}
     }
 

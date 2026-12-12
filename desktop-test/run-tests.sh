@@ -30,6 +30,7 @@ mkdir -p "$OUT"
     $SRC/PrivBackend.java \
     $SRC/AppState.java \
     $SRC/HibernateEngine.java \
+    $SRC/ReportLogic.java \
     desktop-test/TestMain.java
 
 "$JDK/java" -cp "$OUT:$AJAR" TestMain | tee desktop-test.log

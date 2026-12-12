@@ -158,5 +158,14 @@
             android:name="moe.shizuku.client.V3_SUPPORT"
             android:value="true" />
 
+
+        <!-- In-app feedback form (Settings -> Help). It only
+             prepares a report for the user's own email/share
+             app; nothing is sent from inside the app. -->
+        <activity
+            android:name=".ReportActivity"
+            android:exported="false"
+            android:label="Report a problem"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

@@ -15,6 +15,25 @@ public final class FeatureLogic {
             + "\u2022 Works offline \u2014 online just makes it better "
             + "(update checks only).";
 
+    public static final String WHATS_NEW_0_15 =
+            "\u2022 Help, What's new and the update popup now "
+            + "scroll inside their card, so their buttons always "
+            + "stay on screen \u2014 even with long text or a "
+            + "small phone. Back or tapping outside closes them.\n"
+            + "\u2022 Works offline \u2014 online just makes it "
+            + "better (update checks only).";
+
+    public static final String WHATS_NEW_0_16 =
+            "\u2022 Report a problem is here: Settings -> Help "
+            + "opens a feedback form \u2014 describe the bug "
+            + "or idea, attach a screenshot if it helps, and "
+            + "send it by email or share it. The app/version "
+            + "and phone lines it adds are shown first, the "
+            + "draft saves offline on your phone, and nothing "
+            + "is sent until you press Send in your own app.\n"
+            + "\u2022 Works offline \u2014 online just makes it "
+            + "better (update checks only).";
+
     private FeatureLogic() {}
 
     public static int clampAccent(int v) {

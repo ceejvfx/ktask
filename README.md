@@ -7,12 +7,30 @@ code and design (the idea is the classic one Greenify made
 popular; nothing of Greenify's look, text or code is used).
 
 - Package: `com.cjd.ktaskzj`
-- Version: 0.14 (versionCode 14)
+- Version: 0.16 (versionCode 16)
 - Android 8.0+ (minSdk 26, targetSdk 34)
 - Signed with its OWN key — see `signing/keystore-info.txt`.
   K-Task, Hatch by CJVFX, Pack by CJVFX and CJ Hub all have
   different packages AND different signatures, so they install
   side by side and update independently.
+
+## What's new in 0.16
+
+- **Report a problem**: Settings -> Help opens an in-app
+  feedback form (bug / suggestion / question / other) with an
+  optional screenshot you pick, the exact app/version and
+  phone lines shown before sending, and an offline draft that
+  stays on the phone. Sending hands the report to your own
+  email app (addressed to the developer) or share sheet to
+  review first; copy is the fallback. Nothing is uploaded or
+  sent from inside K-Task.
+
+## What's new in 0.15
+
+- **Dialogs always fit**: What's new, results and the update
+  card scroll their text inside the card (capped at about
+  58% of the screen), so the title and buttons always stay
+  on screen. Back or a tap outside closes them.
 
 ## What's new in 0.14
 
