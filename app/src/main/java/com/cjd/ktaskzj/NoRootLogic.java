@@ -223,6 +223,11 @@ public final class NoRootLogic {
             return pkgs.size();
         }
 
+        /** The run's apps in order (a copy). */
+        public List<String> pkgs() {
+            return new ArrayList<>(pkgs);
+        }
+
         /** How many apps are fully done (the one on screen is
          *  number doneCount + 1). */
         public int doneCount() {

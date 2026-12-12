@@ -359,6 +359,37 @@ public class TestMain {
         check(HibernateEngine.summary(outcomes, names)
                         .equals("Slept 1 of 2 — 1 could not be stopped: Example"),
                 "the run summary says exactly what happened");
+
+        // Sleep-run animation progress: onStart/onDone must
+        // bracket each app's real work, in order — the UI
+        // pulses a row only between its own pair.
+        FakeBackend runBackend = new FakeBackend();
+        runBackend.script.put("am force-stop com.example.app",
+                new ShellProtocol.Result(0, ""));
+        runBackend.script.put("pidof com.example.app",
+                new ShellProtocol.Result(1, ""));
+        runBackend.script.put("am force-stop com.other.app",
+                new ShellProtocol.Result(0, ""));
+        runBackend.script.put("pidof com.other.app",
+                new ShellProtocol.Result(0, "777"));
+        java.util.List<String> events = new ArrayList<>();
+        List<HibernateEngine.Outcome> run = HibernateEngine.hibernate(
+                null, runBackend,
+                Arrays.asList("com.example.app", "com.other.app"),
+                new HibernateEngine.Progress() {
+                    @Override public void onStart(String pkg) {
+                        events.add("start:" + pkg);
+                    }
+                    @Override public void onDone(HibernateEngine.Outcome o) {
+                        events.add("done:" + o.pkg + ":" + o.slept);
+                    }
+                });
+        check(events.equals(Arrays.asList(
+                        "start:com.example.app", "done:com.example.app:true",
+                        "start:com.other.app", "done:com.other.app:false")),
+                "progress brackets each app in order, slept and failed alike");
+        check(run.size() == 2 && run.get(0).slept && !run.get(1).slept,
+                "progress run outcomes stay honest");
     }
 
     private static void testNoRootLabels() {
@@ -508,7 +539,7 @@ public class TestMain {
                 "crash report local-only wording");
         check(FeatureLogic.clampAccent(99) == 0 && FeatureLogic.clampAccent(3) == 3,
                 "accent clamp");
-        check(FeatureLogic.WHATS_NEW_0_10.contains("Works offline"),
+        check(FeatureLogic.WHATS_NEW_0_11.contains("Works offline"),
                 "what's-new carries offline-first line");
     }
 }

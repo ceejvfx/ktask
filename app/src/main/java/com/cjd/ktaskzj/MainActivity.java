@@ -11,7 +11,10 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.animation.ValueAnimator;
 import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Drawable;
@@ -102,7 +105,23 @@ public class MainActivity extends Activity {
         String infoLine = ""; // the line under the name ("" = none)
     }
 
+    /** The live views of one app row, so a sleep run can
+     *  animate the exact row of the app being stopped. */
+    private static final class RowViews {
+        View row;
+        ImageView icon;
+        TextView status;
+        Switch sw;
+        ValueAnimator pulse;
+        String shownState = "";
+    }
+
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Map<String, RowViews> rowViews = new HashMap<>();
+    private final Map<String, RowViews> progressRows = new HashMap<>();
+    private int runTotal;
+    private int runDone;
+    private int runSlept;
 
     private int currentTab = TAB_APPS;
     private int subScreen = SUB_NONE;
@@ -118,6 +137,7 @@ public class MainActivity extends Activity {
     private LinearLayout tabBar;
     private LinearLayout actionBar;
     private Button btnHibernate;
+    private ProgressBar pbHibernate;
     private TextView tvActionNote;
     private final TextView[] tabLabels = new TextView[2];
     private final ImageView[] tabIcons = new ImageView[2];
@@ -159,6 +179,7 @@ public class MainActivity extends Activity {
     private MiniMascotView progressMascot;
     private TextView tvProgressLine;
     private ProgressBar pbRunProgress;
+    private LinearLayout progressListBox;
     private AlertDialog noRootSummaryDialog;
     private boolean noRootFinishRendered;
     private boolean progressOverlayDismissed;
@@ -520,6 +541,19 @@ public class MainActivity extends Activity {
         UiAnim.pressable(btnHibernate);
         btnHibernate.setOnClickListener(v -> onHibernateTapped());
         actionBar.addView(btnHibernate);
+        // Honest run progress: fills only as each app's real
+        // result lands, never on a timer.
+        pbHibernate = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        pbHibernate.setMax(1);
+        pbHibernate.setProgress(0);
+        pbHibernate.setProgressDrawable(getDrawable(R.drawable.progress_bg));
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
+        pbLp.topMargin = dp(8);
+        pbHibernate.setLayoutParams(pbLp);
+        pbHibernate.setVisibility(View.GONE);
+        actionBar.addView(pbHibernate);
         // Hidden until at least one app is marked; refreshActionBar
         // slides it in and out as the selection changes.
         actionBar.setVisibility(View.GONE);
@@ -808,6 +842,9 @@ public class MainActivity extends Activity {
         pbRunProgress.setLayoutParams(pbLp);
         card.addView(pbRunProgress);
         c.addView(card);
+        progressListBox = new LinearLayout(this);
+        progressListBox.setOrientation(LinearLayout.VERTICAL);
+        c.addView(progressListBox);
 
         LinearLayout warn = card();
         warn.addView(text("Please don't touch your phone", 16, R.attr.appInk, true));
@@ -1761,6 +1798,11 @@ public class MainActivity extends Activity {
 
     private void renderAppList() {
         if (!appsLoaded) return;
+        // A sleep run is animating the current rows; rebuilding
+        // them mid-run would wipe the per-app states. The run's
+        // own finish renders fresh data.
+        if (hibernating) return;
+        rowViews.clear();
         Set<String> marked = AppState.marked(this);
         Set<String> safe = AppState.safe(this);
         labelCard.setVisibility(labelsKnown ? View.GONE : View.VISIBLE);
@@ -1960,6 +2002,20 @@ public class MainActivity extends Activity {
         }
         row.addView(texts);
 
+        // Sleep-run status chip ("Sleeping…", "Asleep",
+        // "Still awake") — hidden until a run touches this row.
+        TextView status = text("", 12, R.attr.appAccent, true);
+        status.setBackgroundResource(R.drawable.pill_highlight);
+        status.setPadding(dp(10), dp(5), dp(10), dp(5));
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusLp.rightMargin = dp(8);
+        status.setLayoutParams(statusLp);
+        status.setVisibility(View.GONE);
+        row.addView(status);
+
+        Switch rowSwitch = null;
         if (isSafe) {
             TextView chip = text("Safe", 12, R.attr.appAccent, true);
             chip.setBackgroundResource(R.drawable.pill_highlight);
@@ -1967,6 +2023,7 @@ public class MainActivity extends Activity {
             row.addView(chip);
         } else if (!e.stopped) {
             Switch sw = new Switch(this);
+            rowSwitch = sw;
             sw.setOnTouchListener((v, ev) -> {
                 if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN
                         && AppState.haptics(this)) {
@@ -1992,11 +2049,136 @@ public class MainActivity extends Activity {
         }
 
         row.setOnLongClickListener(v -> {
+            if (hibernating) return true;
             showAppActions(e, isSafe);
             return true;
         });
         UiAnim.pressable(row);
+        RowViews rv = new RowViews();
+        rv.row = row;
+        rv.icon = icon;
+        rv.status = status;
+        rv.sw = rowSwitch;
+        rowViews.put(e.pkg, rv);
         return row;
+    }
+
+    // ==================================================================
+    // Sleep-run animation (hibernate + kill, every mode)
+    //
+    // Honest by construction: a row pulses only while that
+    // app's force-stop is really being issued and verified,
+    // the check lands only on a verified stop, and the bar
+    // fills one real result at a time.
+    // ==================================================================
+
+    private void setRowStatus(RowViews rv, String label, int bg, int ink) {
+        if (rv == null || rv.status == null) return;
+        rv.status.setText(label);
+        rv.status.setTextColor(colorAttr(ink));
+        rv.status.setBackgroundResource(bg);
+        rv.status.setVisibility(View.VISIBLE);
+    }
+
+    private void beginRunAnimation(List<String> targets, String verb) {
+        runTotal = targets.size();
+        runDone = 0;
+        runSlept = 0;
+        if (mascot != null) mascot.setMood(MiniMascotView.Mood.WORKING);
+        for (String pkg : targets) {
+            RowViews rv = rowViews.get(pkg);
+            if (rv == null) continue;
+            if (rv.sw != null) rv.sw.setEnabled(false);
+            UiAnim.dimTo(rv.row, 0.72f);
+            setRowStatus(rv, "Waiting", R.drawable.chip_noneed,
+                    R.attr.appInkSoft);
+        }
+        if (pbHibernate != null) {
+            pbHibernate.setMax(Math.max(1, runTotal));
+            pbHibernate.setProgress(0);
+            pbHibernate.setVisibility(View.VISIBLE);
+        }
+        btnHibernate.setText(verb + " 0 of " + runTotal + "…");
+    }
+
+    private void onRunAppStart(String pkg, String name, String verb) {
+        RowViews rv = rowViews.get(pkg);
+        if (rv != null) {
+            UiAnim.dimTo(rv.row, 1f);
+            setRowStatus(rv, "Sleeping…", R.drawable.pill_highlight,
+                    R.attr.appAccent);
+            if (rv.pulse != null) rv.pulse.cancel();
+            rv.pulse = UiAnim.pulse(rv.icon);
+            scrollRowIntoView(rv.row);
+        }
+        btnHibernate.setText(verb + " " + (runDone + 1) + " of " + runTotal
+                + " — " + name);
+    }
+
+    private void onRunAppDone(HibernateEngine.Outcome o) {
+        runDone++;
+        if (o.slept) runSlept++;
+        RowViews rv = rowViews.get(o.pkg);
+        if (rv != null) {
+            UiAnim.stopPulse(rv.icon, rv.pulse);
+            rv.pulse = null;
+            if (o.slept) {
+                // Asleep: icon greys and dims, check chip pops.
+                ColorMatrix grey = new ColorMatrix();
+                grey.setSaturation(0f);
+                rv.icon.setColorFilter(new ColorMatrixColorFilter(grey));
+                UiAnim.dimTo(rv.icon, 0.45f);
+                setRowStatus(rv, "✓ Asleep", R.drawable.chip_hibernated,
+                        R.attr.appGood);
+                UiAnim.popBadge(rv.status);
+                if (AppState.haptics(this)) {
+                    rv.row.performHapticFeedback(
+                            HapticFeedbackConstants.KEYBOARD_TAP);
+                }
+            } else {
+                UiAnim.shake(rv.row);
+                setRowStatus(rv, "Still awake", R.drawable.chip_recommended,
+                        R.attr.appWarnInk);
+            }
+        }
+        if (pbHibernate != null) {
+            pbHibernate.setProgress(runDone, UiAnim.on());
+        }
+    }
+
+    private void finishRunAnimation(boolean allSlept) {
+        if (mascot != null) {
+            mascot.setMood(allSlept ? MiniMascotView.Mood.DONE
+                    : MiniMascotView.Mood.IDLE);
+            if (allSlept) UiAnim.celebrate(mascot);
+        }
+        if (pbHibernate != null && runTotal > 0) {
+            pbHibernate.setProgress(runTotal, UiAnim.on());
+        }
+    }
+
+    private void endRunChrome() {
+        if (pbHibernate != null) pbHibernate.setVisibility(View.GONE);
+    }
+
+    /** Brings the working row on screen if it is off it. */
+    private void scrollRowIntoView(View row) {
+        if (row == null || scrollMain == null) return;
+        row.post(() -> {
+            int[] rowLoc = new int[2];
+            int[] scrollLoc = new int[2];
+            row.getLocationOnScreen(rowLoc);
+            scrollMain.getLocationOnScreen(scrollLoc);
+            int top = rowLoc[1] - scrollLoc[1];
+            int bottom = top + row.getHeight();
+            int viewH = scrollMain.getHeight();
+            // Leave room for the floating bars at the bottom.
+            if (top < dp(70)) {
+                scrollMain.smoothScrollBy(0, top - dp(90));
+            } else if (bottom > viewH - dp(190)) {
+                scrollMain.smoothScrollBy(0, bottom - (viewH - dp(210)));
+            }
+        });
     }
 
     /** The small state label on an app row, in family colours
@@ -2183,20 +2365,31 @@ public class MainActivity extends Activity {
     private void runHibernate(final List<String> targets) {
         hibernating = true;
         btnHibernate.setEnabled(false);
-        btnHibernate.setText("Sleeping…");
-        if (mascot != null) mascot.setMood(MiniMascotView.Mood.WORKING);
         final Context app = getApplicationContext();
         final Map<String, String> names = new HashMap<>();
         for (String pkg : targets) {
             AppEntry e = byPkg.get(pkg);
             names.put(pkg, e != null ? e.name : pkg);
         }
+        beginRunAnimation(targets, "Sleeping");
         runBg(() -> {
             List<HibernateEngine.Outcome> outcomes;
             String failure = null;
             try {
                 PrivBackend backend = PrivAccess.backend(app);
-                outcomes = HibernateEngine.hibernate(app, backend, targets);
+                outcomes = HibernateEngine.hibernate(app, backend, targets,
+                        new HibernateEngine.Progress() {
+                            @Override
+                            public void onStart(String pkg) {
+                                ui.post(() -> onRunAppStart(pkg,
+                                        names.get(pkg), "Sleeping"));
+                            }
+
+                            @Override
+                            public void onDone(HibernateEngine.Outcome o) {
+                                ui.post(() -> onRunAppDone(o));
+                            }
+                        });
             } catch (Exception e) {
                 outcomes = null;
                 failure = e.getMessage();
@@ -2205,9 +2398,10 @@ public class MainActivity extends Activity {
             final List<HibernateEngine.Outcome> done = outcomes;
             final String failed = failure;
             ui.post(() -> {
-                hibernating = false;
-                btnHibernate.setEnabled(true);
                 if (done == null) {
+                    hibernating = false;
+                    btnHibernate.setEnabled(true);
+                    endRunChrome();
                     if (mascot != null) mascot.setMood(MiniMascotView.Mood.ERROR);
                     new AlertDialog.Builder(this)
                             .setTitle("Sleeping did not start")
@@ -2217,29 +2411,40 @@ public class MainActivity extends Activity {
                                     (d, w) -> openAccess(false))
                             .setNegativeButton("Close", null)
                             .show();
-                } else {
-                    // Slept apps leave the selection — they are
-                    // asleep now. Apps that could not be stopped
-                    // stay marked, ready to try again.
-                    Set<String> marked = AppState.marked(this);
-                    boolean changed = false;
-                    for (HibernateEngine.Outcome o : done) {
-                        if (o.slept) changed |= marked.remove(o.pkg);
-                    }
-                    if (changed) AppState.setMarked(this, marked);
-                    if (mascot != null) mascot.setMood(MiniMascotView.Mood.DONE);
-                    if (AppState.haptics(this)) {
-                        btnHibernate.performHapticFeedback(
-                                HapticFeedbackConstants.CONFIRM);
-                    }
+                    renderAppList();
+                    return;
+                }
+                // Slept apps leave the selection — they are
+                // asleep now. Apps that could not be stopped
+                // stay marked, ready to try again.
+                Set<String> marked = AppState.marked(this);
+                boolean changed = false;
+                boolean allSlept = !done.isEmpty();
+                for (HibernateEngine.Outcome o : done) {
+                    if (o.slept) changed |= marked.remove(o.pkg);
+                    else allSlept = false;
+                }
+                if (changed) AppState.setMarked(this, marked);
+                finishRunAnimation(allSlept);
+                if (AppState.haptics(this)) {
+                    btnHibernate.performHapticFeedback(
+                            HapticFeedbackConstants.CONFIRM);
+                }
+                btnHibernate.setText(HibernateEngine.summary(done, names));
+                // Let the last check chip land before the list
+                // rebuilds into its Hibernated group.
+                ui.postDelayed(() -> {
+                    hibernating = false;
+                    btnHibernate.setEnabled(true);
+                    endRunChrome();
+                    renderAppList();
                     new AlertDialog.Builder(this)
                             .setTitle("Done")
                             .setMessage(HibernateEngine.summary(done, names)
                                     + ".\n\nSlept apps wake when you open them.")
                             .setPositiveButton("OK", null)
                             .show();
-                }
-                renderAppList();
+                }, UiAnim.on() ? 900 : 120);
             });
         }, "ktaskzj-hibernate");
     }
@@ -2284,14 +2489,28 @@ public class MainActivity extends Activity {
 
     private void runKill(final AppEntry e) {
         hibernating = true;
-        if (mascot != null) mascot.setMood(MiniMascotView.Mood.WORKING);
         final Context app = getApplicationContext();
+        List<String> one = new ArrayList<>();
+        one.add(e.pkg);
+        beginRunAnimation(one, "Killing");
         runBg(() -> {
             HibernateEngine.Outcome outcome = null;
             String failure = null;
             try {
                 PrivBackend backend = PrivAccess.backend(app);
-                outcome = HibernateEngine.kill(app, backend, e.pkg);
+                outcome = HibernateEngine.kill(app, backend, e.pkg,
+                        new HibernateEngine.Progress() {
+                            @Override
+                            public void onStart(String pkg) {
+                                ui.post(() -> onRunAppStart(pkg, e.name,
+                                        "Killing"));
+                            }
+
+                            @Override
+                            public void onDone(HibernateEngine.Outcome o) {
+                                ui.post(() -> onRunAppDone(o));
+                            }
+                        });
             } catch (Exception ex) {
                 failure = ex.getMessage();
                 PrivAccess.invalidate();
@@ -2299,25 +2518,31 @@ public class MainActivity extends Activity {
             final HibernateEngine.Outcome done = outcome;
             final String failed = failure;
             ui.post(() -> {
-                hibernating = false;
-                if (done == null) {
+                if (done == null || !done.slept) {
+                    hibernating = false;
+                    endRunChrome();
                     if (mascot != null) mascot.setMood(MiniMascotView.Mood.ERROR);
-                    toast(failed == null ? "The helper could not be reached." : failed);
-                } else if (!done.slept) {
-                    if (mascot != null) mascot.setMood(MiniMascotView.Mood.ERROR);
-                    toast(e.name + " could not be stopped"
-                            + (done.note.isEmpty() ? "" : " — " + done.note));
-                } else {
-                    // A killed app leaves the selection too.
-                    Set<String> marked = AppState.marked(this);
-                    if (marked.remove(e.pkg)) AppState.setMarked(this, marked);
-                    if (mascot != null) mascot.setMood(MiniMascotView.Mood.DONE);
+                    toast(done == null
+                            ? (failed == null
+                                    ? "The helper could not be reached." : failed)
+                            : e.name + " could not be stopped"
+                                    + (done.note.isEmpty() ? "" : " — " + done.note));
+                    renderAppList();
+                    return;
+                }
+                // A killed app leaves the selection too.
+                Set<String> marked = AppState.marked(this);
+                if (marked.remove(e.pkg)) AppState.setMarked(this, marked);
+                finishRunAnimation(true);
+                ui.postDelayed(() -> {
+                    hibernating = false;
+                    endRunChrome();
                     toast(done.outOfRecents
                             ? e.name + " was killed and left Recents."
                             : e.name + " is asleep. Recents could not be cleared "
                                     + "on this phone.");
-                }
-                renderAppList();
+                    renderAppList();
+                }, UiAnim.on() ? 800 : 120);
             });
         }, "ktaskzj-kill");
     }
@@ -2395,6 +2620,7 @@ public class MainActivity extends Activity {
             names.put(pkg, e != null ? e.name : pkg);
         }
         NoRootRun.begin(type, targets, names);
+        buildProgressRows(targets);
         noRootFinishRendered = false;
         progressOverlayDismissed = false;
         showOverlay(overlayProgress);
@@ -2405,6 +2631,103 @@ public class MainActivity extends Activity {
             hideOverlays();
             toast("The sleep helper is not answering. Turn it off and on "
                     + "again in Accessibility settings.");
+        }
+    }
+
+    /** One row per app on the No root progress screen, in run
+     *  order — the same Waiting / Sleeping… / Asleep language
+     *  as the Apps tab rows. */
+    private void buildProgressRows(List<String> targets) {
+        progressRows.clear();
+        if (progressListBox == null) return;
+        progressListBox.removeAllViews();
+        for (String pkg : targets) {
+            AppEntry e = byPkg.get(pkg);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackgroundResource(R.drawable.card_bg);
+            row.setPadding(dp(14), dp(10), dp(14), dp(10));
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.topMargin = dp(8);
+            row.setLayoutParams(rowLp);
+            ImageView icon = new ImageView(this);
+            if (e != null && e.icon != null) icon.setImageDrawable(e.icon);
+            icon.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
+            row.addView(icon);
+            TextView name = text(e != null ? e.name : pkg, 15,
+                    R.attr.appInk, false);
+            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            nameLp.leftMargin = dp(12);
+            name.setLayoutParams(nameLp);
+            row.addView(name);
+            TextView status = text("Waiting", 12, R.attr.appInkSoft, true);
+            status.setBackgroundResource(R.drawable.chip_noneed);
+            status.setPadding(dp(10), dp(5), dp(10), dp(5));
+            row.addView(status);
+            row.setAlpha(0.72f);
+            progressListBox.addView(row);
+            RowViews rv = new RowViews();
+            rv.row = row;
+            rv.icon = icon;
+            rv.status = status;
+            rv.shownState = "waiting";
+            progressRows.put(pkg, rv);
+        }
+    }
+
+    /** Moves the overlay rows to the run's real state. Called
+     *  by the 400 ms poll; each row animates only when its
+     *  state actually changes. */
+    private void syncProgressRows() {
+        if (progressRows.isEmpty()) return;
+        Map<String, NoRootLogic.Result> settled = new HashMap<>();
+        for (NoRootRun.Done d : NoRootRun.doneList()) {
+            settled.put(d.pkg, d.result);
+        }
+        String current = NoRootRun.isActive() ? NoRootRun.currentPkg() : null;
+        for (Map.Entry<String, RowViews> en : progressRows.entrySet()) {
+            String pkg = en.getKey();
+            RowViews rv = en.getValue();
+            String state;
+            if (settled.containsKey(pkg)) {
+                state = NoRootLogic.isSuccess(settled.get(pkg))
+                        ? "asleep" : "awake";
+            } else if (pkg.equals(current)) {
+                state = "working";
+            } else {
+                state = "waiting";
+            }
+            if (state.equals(rv.shownState)) continue;
+            rv.shownState = state;
+            if ("working".equals(state)) {
+                UiAnim.dimTo(rv.row, 1f);
+                setRowStatus(rv, "Sleeping…", R.drawable.pill_highlight,
+                        R.attr.appAccent);
+                if (rv.pulse != null) rv.pulse.cancel();
+                rv.pulse = UiAnim.pulse(rv.icon);
+            } else if ("asleep".equals(state)) {
+                UiAnim.stopPulse(rv.icon, rv.pulse);
+                rv.pulse = null;
+                UiAnim.dimTo(rv.row, 1f);
+                ColorMatrix grey = new ColorMatrix();
+                grey.setSaturation(0f);
+                rv.icon.setColorFilter(new ColorMatrixColorFilter(grey));
+                UiAnim.dimTo(rv.icon, 0.45f);
+                setRowStatus(rv, "✓ Asleep", R.drawable.chip_hibernated,
+                        R.attr.appGood);
+                UiAnim.popBadge(rv.status);
+            } else if ("awake".equals(state)) {
+                UiAnim.stopPulse(rv.icon, rv.pulse);
+                rv.pulse = null;
+                UiAnim.dimTo(rv.row, 1f);
+                UiAnim.shake(rv.row);
+                setRowStatus(rv, "Still awake", R.drawable.chip_recommended,
+                        R.attr.appWarnInk);
+            }
         }
     }
 
@@ -2423,11 +2746,21 @@ public class MainActivity extends Activity {
             if (overlayProgress.getVisibility() == View.VISIBLE) {
                 tvProgressLine.setText(NoRootRun.progressLine());
                 pbRunProgress.setMax(Math.max(1, NoRootRun.total()));
-                pbRunProgress.setProgress(NoRootRun.doneCount());
+                pbRunProgress.setProgress(NoRootRun.doneCount(), UiAnim.on());
+                syncProgressRows();
             }
             return;
         }
         if (NoRootRun.summaryPending()) {
+            syncProgressRows();
+            if (progressMascot != null) {
+                progressMascot.setMood(NoRootRun.stoppedEarly()
+                        ? MiniMascotView.Mood.IDLE
+                        : MiniMascotView.Mood.DONE);
+                if (!NoRootRun.stoppedEarly()) {
+                    UiAnim.celebrate(progressMascot);
+                }
+            }
             if (overlayProgress.getVisibility() == View.VISIBLE) hideOverlays();
             if (!noRootFinishRendered) {
                 noRootFinishRendered = true;
@@ -2945,7 +3278,7 @@ public class MainActivity extends Activity {
             }
             new AlertDialog.Builder(this)
                     .setTitle("What's new in " + info.versionName)
-                    .setMessage(FeatureLogic.WHATS_NEW_0_10)
+                    .setMessage(FeatureLogic.WHATS_NEW_0_11)
                     .setPositiveButton("Nice", null)
                     .setOnDismissListener(d ->
                             AppState.setLastSeenVersionCode(this, code))

@@ -111,6 +111,21 @@ public final class NoRootRun {
         return done.size();
     }
 
+    /** The run's apps in order, for the progress list. */
+    public static synchronized List<String> targetPkgs() {
+        return queue == null ? new ArrayList<>() : queue.pkgs();
+    }
+
+    /** The app on screen right now, or null between apps. */
+    public static synchronized String currentPkg() {
+        return queue == null ? null : queue.current();
+    }
+
+    /** Settled apps so far (a copy), for the progress list. */
+    public static synchronized List<Done> doneList() {
+        return new ArrayList<>(done);
+    }
+
     public static synchronized String currentName() {
         if (queue == null || queue.current() == null) return "";
         return nameOf(queue.current());

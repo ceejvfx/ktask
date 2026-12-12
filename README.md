@@ -7,12 +7,26 @@ code and design (the idea is the classic one Greenify made
 popular; nothing of Greenify's look, text or code is used).
 
 - Package: `com.cjd.ktaskzj`
-- Version: 0.10 (versionCode 10)
+- Version: 0.11 (versionCode 11)
 - Android 8.0+ (minSdk 26, targetSdk 34)
 - Signed with its OWN key — see `signing/keystore-info.txt`.
   K-Task, Hatch by CJVFX, Pack by CJVFX and CJ Hub all have
   different packages AND different signatures, so they install
   side by side and update independently.
+
+## What's new in 0.11
+
+- **Sleep-run animation**: while apps are being hibernated or
+  killed, each row shows its real state — Waiting, a pulsing
+  icon with "Sleeping…" while that app's force-stop is issued
+  and verified, then the icon greys out with an "✓ Asleep"
+  check that pops in. An app that could not be stopped shakes
+  and reads "Still awake". The Hibernate bar counts honestly
+  ("Sleeping 3 of 9 — Facebook") with a progress bar that fills
+  one verified result at a time — no fake timers. No root mode
+  shows the same per-app list on its progress screen. Reduced
+  motion (system animator scale off) turns the motion off and
+  keeps the labels.
 
 ## What's new in 0.10
 

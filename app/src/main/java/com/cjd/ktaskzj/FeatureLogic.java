@@ -6,13 +6,13 @@ import java.util.Locale;
 /** Pure decisions for the v0.10 feature wave, desktop-testable. */
 public final class FeatureLogic {
     public static final String[] ACCENT_NAMES = {"Blue", "Violet", "Green", "Orange", "Pink"};
-    public static final String WHATS_NEW_0_10 =
-            "• Dark mode now follows System, Light or Dark, with five accent colours.\n"
-            + "• Optional haptic feedback and smoother animations.\n"
-            + "• Schedule marked apps to hibernate at a daily time (Safe apps are always skipped).\n"
-            + "• A Quick Settings tile hibernates your marked apps.\n"
-            + "• App rows can show an honest usage estimate from usage access — never a made-up battery percentage.\n"
-            + "• If K-Task ever crashes, you can copy or share the report yourself. Nothing is sent automatically.\n"
+    public static final String WHATS_NEW_0_11 =
+            "• Watch apps fall asleep one by one: the app being stopped pulses, "
+            + "then greys out with an Asleep check the moment it really stops. "
+            + "Apps that stay awake shake and say so.\n"
+            + "• The Hibernate bar now shows honest progress — Sleeping 3 of 9 — "
+            + "filling only as each app's real result lands, in Root, Shizuku "
+            + "and No root mode alike.\n"
             + "• Works offline — online just makes it better (update checks only).";
 
     private FeatureLogic() {}

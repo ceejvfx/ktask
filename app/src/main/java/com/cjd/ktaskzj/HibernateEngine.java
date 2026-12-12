@@ -51,6 +51,19 @@ public final class HibernateEngine {
             Pattern.compile("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$");
     private static final Pattern TASK_ID = Pattern.compile("#(\\d+)");
 
+    /**
+     * Honest per-app progress: {@code onStart} fires right
+     * before an app's force-stop is issued, {@code onDone}
+     * right after its result is verified. Nothing here is
+     * timer-driven — the UI animates exactly as fast as the
+     * phone really stops each app. Called on the worker
+     * thread; the UI posts to its own thread.
+     */
+    public interface Progress {
+        void onStart(String pkg);
+        void onDone(Outcome outcome);
+    }
+
     private HibernateEngine() {
     }
 
@@ -72,6 +85,11 @@ public final class HibernateEngine {
      */
     public static List<Outcome> hibernate(Context ctx, PrivBackend backend,
                                           List<String> pkgs) {
+        return hibernate(ctx, backend, pkgs, null);
+    }
+
+    public static List<Outcome> hibernate(Context ctx, PrivBackend backend,
+                                          List<String> pkgs, Progress progress) {
         List<Outcome> out = new ArrayList<>();
         // Last line of defence: Safe apps and K-Task itself are
         // never slept, whatever list a caller handed over (a
@@ -81,9 +99,11 @@ public final class HibernateEngine {
         String self = ctx == null ? null : ctx.getPackageName();
         for (String pkg : pkgs) {
             if (pkg == null || pkg.equals(self) || safe.contains(pkg)) continue;
+            if (progress != null) progress.onStart(pkg);
             Outcome o = hibernateOne(backend, pkg);
             out.add(o);
-            if (o.slept) {
+            if (progress != null) progress.onDone(o);
+            if (o.slept && ctx != null) {
                 AppState.recordSlept(ctx, pkg, System.currentTimeMillis());
             }
         }
@@ -134,17 +154,26 @@ public final class HibernateEngine {
      * Remembers the slept time when the stop worked.
      */
     public static Outcome kill(Context ctx, PrivBackend backend, String pkg) {
+        return kill(ctx, backend, pkg, null);
+    }
+
+    public static Outcome kill(Context ctx, PrivBackend backend, String pkg,
+                               Progress progress) {
         if (ctx != null && (pkg == null || pkg.equals(ctx.getPackageName())
                 || AppState.safe(ctx).contains(pkg))) {
             Outcome refused = new Outcome(pkg);
             refused.note = "Safe — never slept";
             return refused;
         }
+        if (progress != null) progress.onStart(pkg);
         Outcome o = hibernateOne(backend, pkg);
         if (!o.slept) {
+            if (progress != null) progress.onDone(o);
             return o;
         }
-        AppState.recordSlept(ctx, pkg, System.currentTimeMillis());
+        if (ctx != null) {
+            AppState.recordSlept(ctx, pkg, System.currentTimeMillis());
+        }
         try {
             List<Integer> ids = taskIdsFor(backend, pkg);
             if (ids.isEmpty()) {
@@ -161,6 +190,7 @@ public final class HibernateEngine {
         } catch (IOException e) {
             o.recentsSupported = false;
         }
+        if (progress != null) progress.onDone(o);
         return o;
     }
 

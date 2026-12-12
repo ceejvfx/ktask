@@ -45,6 +45,8 @@ HibernateEngine:
   OK   recents matching is exact-package, never a substring
   OK   a pidof that cannot answer never reads as asleep
   OK   the run summary says exactly what happened
+  OK   progress brackets each app in order, slept and failed alike
+  OK   progress run outcomes stay honest
 NoRootLogic labels:
   OK   the Force stop button is matched in any casing
   OK   other buttons are not mistaken for Force stop

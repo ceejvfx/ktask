@@ -236,4 +236,107 @@ final class UiAnim {
                     .setDuration(260).setInterpolator(EASE_OUT).start();
         }
     }
+
+    // ------------------------------------------------------------------
+    // Sleep-run row animation (hibernate / kill)
+    // ------------------------------------------------------------------
+
+    /**
+     * Gentle breathing pulse on the icon of the app being put
+     * to sleep right now. Returns the animator so the caller
+     * can stop it the moment that app's real result lands —
+     * the pulse never runs on a fake timer. Null when reduced
+     * motion is on (the status chip still tells the story).
+     */
+    static ValueAnimator pulse(View v) {
+        v.animate().cancel();
+        v.setPivotX(v.getWidth() / 2f);
+        v.setPivotY(v.getHeight() / 2f);
+        if (!on()) return null;
+        ValueAnimator anim = ValueAnimator.ofFloat(1f, 1.14f);
+        anim.setDuration(420);
+        anim.setRepeatMode(ValueAnimator.REVERSE);
+        anim.setRepeatCount(ValueAnimator.INFINITE);
+        anim.setInterpolator(EASE_OUT);
+        anim.addUpdateListener(a -> {
+            float scale = (Float) a.getAnimatedValue();
+            v.setScaleX(scale);
+            v.setScaleY(scale);
+        });
+        anim.start();
+        return anim;
+    }
+
+    /** Stops a pulse and settles the view back to rest size. */
+    static void stopPulse(View v, ValueAnimator anim) {
+        if (anim != null) anim.cancel();
+        if (!on()) {
+            v.setScaleX(1f);
+            v.setScaleY(1f);
+            return;
+        }
+        v.animate().scaleX(1f).scaleY(1f)
+                .setDuration(180).setInterpolator(EASE_OUT).start();
+    }
+
+    /** Small overshoot pop for the Asleep check badge. */
+    static void popBadge(View v) {
+        v.animate().cancel();
+        v.setVisibility(View.VISIBLE);
+        if (!on() || v.getWidth() == 0) {
+            v.setAlpha(1f);
+            v.setScaleX(1f);
+            v.setScaleY(1f);
+            return;
+        }
+        v.setPivotX(v.getWidth() / 2f);
+        v.setPivotY(v.getHeight() / 2f);
+        v.setAlpha(0f);
+        v.setScaleX(0.4f);
+        v.setScaleY(0.4f);
+        v.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(300)
+                .setInterpolator(new OvershootInterpolator(2.2f)).start();
+    }
+
+    /** Short side-to-side shake: this app is still awake. */
+    static void shake(View v) {
+        v.animate().cancel();
+        if (!on()) {
+            v.setTranslationX(0f);
+            return;
+        }
+        int d = dp(v, 6);
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, -d, d, -d * 0.6f, d * 0.6f, 0f);
+        anim.setDuration(340);
+        anim.setInterpolator(EASE_OUT);
+        anim.addUpdateListener(a -> v.setTranslationX((Float) a.getAnimatedValue()));
+        anim.start();
+    }
+
+    /** Fades a row/icon to a resting alpha (queued, asleep). */
+    static void dimTo(View v, float alpha) {
+        v.animate().cancel();
+        if (!on()) {
+            v.setAlpha(alpha);
+            return;
+        }
+        v.animate().alpha(alpha).setDuration(260)
+                .setInterpolator(EASE_OUT).start();
+    }
+
+    /** One happy bounce for the mascot when a run completes. */
+    static void celebrate(View v) {
+        v.animate().cancel();
+        if (!on()) return;
+        v.setPivotX(v.getWidth() / 2f);
+        v.setPivotY(v.getHeight());
+        v.animate().scaleX(1.06f).scaleY(0.94f).setDuration(130)
+                .setInterpolator(EASE_OUT)
+                .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(420)
+                        .setInterpolator(new OvershootInterpolator(2.6f))
+                        .start())
+                .start();
+    }
 }
