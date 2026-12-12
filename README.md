@@ -7,12 +7,23 @@ code and design (the idea is the classic one Greenify made
 popular; nothing of Greenify's look, text or code is used).
 
 - Package: `com.cjd.ktaskzj`
-- Version: 0.12 (versionCode 12)
+- Version: 0.13 (versionCode 13)
 - Android 8.0+ (minSdk 26, targetSdk 34)
 - Signed with its OWN key — see `signing/keystore-info.txt`.
   K-Task, Hatch by CJVFX, Pack by CJVFX and CJ Hub all have
   different packages AND different signatures, so they install
   side by side and update independently.
+
+## What's new in 0.13
+
+- **Less scrolling**: compact header/mascot and app rows, Safe
+  list and secondary Settings sections (Auto-sleep, Battery,
+  Appearance, Offline, About) start collapsed behind tappable
+  headings, sticky Hibernate bar above the tabs.
+- **Help in one place**: one Help button on Apps and in
+  Settings opens the full guide; main screens keep only a
+  tiny hint, no instruction blocks.
+- Works offline — online only helps the update check.
 
 ## What's new in 0.12
 
