@@ -6,14 +6,17 @@ import java.util.Locale;
 /** Pure decisions for the v0.10 feature wave, desktop-testable. */
 public final class FeatureLogic {
     public static final String[] ACCENT_NAMES = {"Blue", "Violet", "Green", "Orange", "Pink"};
-    public static final String WHATS_NEW_0_11 =
-            "• Watch apps fall asleep one by one: the app being stopped pulses, "
-            + "then greys out with an Asleep check the moment it really stops. "
-            + "Apps that stay awake shake and say so.\n"
-            + "• The Hibernate bar now shows honest progress — Sleeping 3 of 9 — "
-            + "filling only as each app's real result lands, in Root, Shizuku "
-            + "and No root mode alike.\n"
-            + "• Works offline — online just makes it better (update checks only).";
+    public static final String WHATS_NEW_0_12 =
+            "\u2022 Clearer start: the Apps tab now shows one next step "
+            + "\u2014 choose a way in, select recommended apps, or "
+            + "Hibernate \u2014 and Settings starts with Help.\n"
+            + "\u2022 Simple guide in plain English, No root first "
+            + "(best for most phones), and empty lists now offer "
+            + "the next action instead of a dead end.\n"
+            + "\u2022 Calmer sleep/kill animation \u2014 same honest "
+            + "per-app states, gentler motion.\n"
+            + "\u2022 Works offline \u2014 online just makes it better "
+            + "(update checks only).";
 
     private FeatureLogic() {}
 
