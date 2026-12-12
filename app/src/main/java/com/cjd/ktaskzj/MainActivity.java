@@ -89,6 +89,7 @@ public class MainActivity extends Activity {
     private static final int TUT_SHIZUKU = 0;
     private static final int TUT_ROOT = 1;
     private static final int TUT_NOROOT = 2;
+    private static final int TUT_HELP = 3;
 
     /** One row of the Apps tab. Everything about the app is
      *  computed once per load, off the UI thread (see loadApps),
@@ -146,6 +147,7 @@ public class MainActivity extends Activity {
     // Apps tab pieces that change
     private MiniMascotView mascot;
     private TextView tvAwakeBig, tvAwakeSmall;
+    private Button btnNextStep;
     private LinearLayout updateCard;
     private TextView tvUpdateTitle, tvUpdateWhatsNew, tvUpdateStatus;
     private Button btnUpdateInstall, btnUpdateSkip;
@@ -946,6 +948,12 @@ public class MainActivity extends Activity {
         awakeTexts.addView(tvAwakeSmall);
         awakeRow.addView(awakeTexts);
         awake.addView(awakeRow);
+        // One clear next step, always: choose a way in, select
+        // the recommended apps, hibernate what is picked, or
+        // read the guide. Never a dead button (GuideLogic).
+        btnNextStep = primaryButton("Choose a way in to start");
+        btnNextStep.setOnClickListener(v -> onNextStepTapped());
+        awake.addView(btnNextStep);
         pageApps.addView(awake);
 
         // Access banner: shown until a way in is ready.
@@ -956,7 +964,7 @@ public class MainActivity extends Activity {
                 + "Root, Shizuku, or No root. Set one up and this app can do "
                 + "its work.", 14, R.attr.appInkSoft, false);
         accessBanner.addView(tvAccessBannerBody);
-        Button btnAccess = primaryButton("Set up access");
+        Button btnAccess = primaryButton("Choose a way in");
         btnAccess.setOnClickListener(v -> openAccess(false));
         accessBanner.addView(btnAccess);
         pageApps.addView(accessBanner);
@@ -974,7 +982,7 @@ public class MainActivity extends Activity {
                 + "them, allow usage access and the labels work from each "
                 + "app's recent activity instead — the same labels, in "
                 + "every mode.", 14, R.attr.appInkSoft, false));
-        Button btnLabelAccess = primaryButton("Set up access");
+        Button btnLabelAccess = primaryButton("Choose a way in");
         btnLabelAccess.setOnClickListener(v -> openAccess(false));
         labelCard.addView(btnLabelAccess);
         Button btnLabelUsage = softButton("Allow usage access");
@@ -992,7 +1000,7 @@ public class MainActivity extends Activity {
         toolsLp.topMargin = dp(18);
         toolsRow.setLayoutParams(toolsLp);
         etSearch = new EditText(this);
-        etSearch.setHint("Search apps");
+        etSearch.setHint("Search your apps");
         etSearch.setSingleLine(true);
         etSearch.setTextSize(15);
         etSearch.setTextColor(colorAttr(R.attr.appInk));
@@ -1011,7 +1019,7 @@ public class MainActivity extends Activity {
             }
         });
         toolsRow.addView(etSearch);
-        tvSelectAll = text("Select all", 15, R.attr.appAccent, true);
+        tvSelectAll = text("Select shown", 15, R.attr.appAccent, true);
         tvSelectAll.setPadding(dp(14), dp(8), dp(4), dp(8));
         tvSelectAll.setClickable(true);
         tvSelectAll.setOnClickListener(v -> onSelectAllTapped());
@@ -1040,94 +1048,64 @@ public class MainActivity extends Activity {
         pageApps.addView(safeListBox);
     }
 
+    private void onNextStepTapped() {
+        boolean ready = PrivAccess.isSetUp(this)
+                && !(PrivAccess.MODE_NOROOT.equals(PrivAccess.mode(this))
+                        && !PrivAccess.accessibilityEnabled(this));
+        int action = GuideLogic.nextAction(ready, lastWillSleepCount,
+                recommendedCount);
+        if (action == GuideLogic.SET_UP_ACCESS) {
+            openAccess(false);
+        } else if (action == GuideLogic.HIBERNATE) {
+            onHibernateTapped();
+        } else if (action == GuideLogic.SELECT_RECOMMENDED) {
+            Set<String> marked = AppState.marked(this);
+            Set<String> safe = AppState.safe(this);
+            int added = 0;
+            for (AppEntry e : apps) {
+                if (e.state == AppClassifier.RECOMMENDED && !e.stopped
+                        && !safe.contains(e.pkg) && marked.add(e.pkg)) {
+                    added++;
+                }
+            }
+            AppState.setMarked(this, marked);
+            renderAppList();
+            toast(added + (added == 1 ? " app" : " apps")
+                    + " selected. Tap Hibernate when you are ready.");
+        } else {
+            showTutorial(TUT_HELP, null);
+        }
+    }
+
     private void buildSettingsPage() {
         pageSettings = new LinearLayout(this);
         pageSettings.setOrientation(LinearLayout.VERTICAL);
         pageSettings.addView(text("Settings", 34, R.attr.appInk, true));
+        pageSettings.addView(text("Start with Help or a way in. "
+                + "Everything else is optional.",
+                14, R.attr.appInkSoft, false));
 
-        pageSettings.addView(sectionTitle("Appearance"));
-        LinearLayout appearance = card();
-        LinearLayout seg = new LinearLayout(this);
-        seg.setOrientation(LinearLayout.HORIZONTAL);
-        seg.setBackgroundResource(R.drawable.seg_track);
-        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
-        String[] segNames = {"System", "Light", "Dark"};
-        for (int i = 0; i < 3; i++) {
-            final int value = i;
-            TextView label = text(segNames[i], 14, R.attr.appInk, false);
-            label.setGravity(Gravity.CENTER);
-            label.setPadding(dp(6), dp(8), dp(6), dp(8));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            label.setLayoutParams(lp);
-            label.setClickable(true);
-            label.setOnClickListener(v -> {
-                AppState.setAppearance(this, value);
-                recreate();
-            });
-            UiAnim.pressable(label);
-            seg.addView(label);
-            segLabels[i] = label;
-        }
-        appearance.addView(seg);
-        appearance.addView(text("Accent colour", 14, R.attr.appInk, true));
-        LinearLayout accentRow = new LinearLayout(this);
-        accentRow.setOrientation(LinearLayout.HORIZONTAL);
-        int[] accentColors = {0xFF007AFF, 0xFF7C3AED, 0xFF1F9D55, 0xFFE8590C, 0xFFD6336C};
-        for (int i = 0; i < FeatureLogic.ACCENT_NAMES.length; i++) {
-            final int value = i;
-            LinearLayout cell = new LinearLayout(this);
-            cell.setOrientation(LinearLayout.VERTICAL);
-            cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            cell.setLayoutParams(new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            View dot = new View(this);
-            GradientDrawable circle = new GradientDrawable();
-            circle.setShape(GradientDrawable.OVAL);
-            circle.setColor(accentColors[i]);
-            if (AppState.accent(this) == i) {
-                circle.setStroke(dp(3), colorAttr(R.attr.appInk));
-            }
-            dot.setBackground(circle);
-            dot.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
-            cell.addView(dot);
-            TextView name = text(FeatureLogic.ACCENT_NAMES[i], 12, R.attr.appInkSoft, false);
-            name.setGravity(Gravity.CENTER);
-            cell.addView(name);
-            accentLabels[i] = name;
-            cell.setClickable(true);
-            cell.setContentDescription(FeatureLogic.ACCENT_NAMES[i] + " accent");
-            cell.setOnClickListener(v -> {
-                AppState.setAccent(this, value);
-                recreate();
-            });
-            UiAnim.pressable(cell);
-            accentRow.addView(cell);
-        }
-        LinearLayout.LayoutParams accentLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        accentLp.topMargin = dp(10);
-        accentRow.setLayoutParams(accentLp);
-        appearance.addView(accentRow);
-        LinearLayout hapticRow = switchRow("Haptic feedback",
-                "A small vibration when you tap buttons and switches.");
-        swHaptics = (Switch) hapticRow.getTag();
-        swHaptics.setChecked(AppState.haptics(this));
-        swHaptics.setOnCheckedChangeListener((button, checked) -> {
-            AppState.setHaptics(this, checked);
-            if (checked) button.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-        });
-        LinearLayout.LayoutParams hapticLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hapticLp.topMargin = dp(14);
-        hapticRow.setLayoutParams(hapticLp);
-        appearance.addView(hapticRow);
-        pageSettings.addView(appearance);
+        pageSettings.addView(sectionTitle("Help"));
+        LinearLayout help = card();
+        help.addView(text("How K-Task works", 16, R.attr.appInk, true));
+        help.addView(text("Simple steps: choose a way in, pick "
+                + "apps, tap Hibernate. Plus what No root, Shizuku "
+                + "and Root mean, and what Safe does.",
+                14, R.attr.appInkSoft, false));
+        Button btnHelp = primaryButton("Read the simple guide");
+        btnHelp.setOnClickListener(v -> showTutorial(TUT_HELP, null));
+        help.addView(btnHelp);
+        Button btnIntroAgain = softButton("See the first-run guide again");
+        btnIntroAgain.setOnClickListener(v -> showOverlay(overlayIntro));
+        help.addView(btnIntroAgain);
+        pageSettings.addView(help);
 
-        pageSettings.addView(sectionTitle("Access"));
+        pageSettings.addView(sectionTitle("Way in"));
         LinearLayout access = card();
         access.addView(text("How K-Task puts apps to sleep", 16, R.attr.appInk, true));
-        access.addView(text("Three ways in: Root, Shizuku, or No root.",
+        access.addView(text("Pick one: No root for most phones, "
+                + "Shizuku for speed without root, or Root "
+                + "only for rooted phones.",
                 14, R.attr.appInkSoft, false));
         tvAccessMode = text("", 14, R.attr.appInk, true);
         LinearLayout.LayoutParams modeLp = new LinearLayout.LayoutParams(
@@ -1135,7 +1113,7 @@ public class MainActivity extends Activity {
         modeLp.topMargin = dp(10);
         tvAccessMode.setLayoutParams(modeLp);
         access.addView(tvAccessMode);
-        Button btnChangeAccess = softButton("Change");
+        Button btnChangeAccess = softButton("Choose a way in");
         btnChangeAccess.setOnClickListener(v -> openAccess(false));
         access.addView(btnChangeAccess);
         Button btnShizukuGuide = softButton("Shizuku setup guide");
@@ -1245,6 +1223,85 @@ public class MainActivity extends Activity {
         battery.addView(btnUsage);
         pageSettings.addView(battery);
 
+        pageSettings.addView(sectionTitle("Appearance"));
+        LinearLayout appearance = card();
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setBackgroundResource(R.drawable.seg_track);
+        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        String[] segNames = {"System", "Light", "Dark"};
+        for (int i = 0; i < 3; i++) {
+            final int value = i;
+            TextView label = text(segNames[i], 14, R.attr.appInk, false);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(dp(6), dp(8), dp(6), dp(8));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            label.setLayoutParams(lp);
+            label.setClickable(true);
+            label.setOnClickListener(v -> {
+                AppState.setAppearance(this, value);
+                recreate();
+            });
+            UiAnim.pressable(label);
+            seg.addView(label);
+            segLabels[i] = label;
+        }
+        appearance.addView(seg);
+        appearance.addView(text("Accent colour", 14, R.attr.appInk, true));
+        LinearLayout accentRow = new LinearLayout(this);
+        accentRow.setOrientation(LinearLayout.HORIZONTAL);
+        int[] accentColors = {0xFF007AFF, 0xFF7C3AED, 0xFF1F9D55, 0xFFE8590C, 0xFFD6336C};
+        for (int i = 0; i < FeatureLogic.ACCENT_NAMES.length; i++) {
+            final int value = i;
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            View dot = new View(this);
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(accentColors[i]);
+            if (AppState.accent(this) == i) {
+                circle.setStroke(dp(3), colorAttr(R.attr.appInk));
+            }
+            dot.setBackground(circle);
+            dot.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
+            cell.addView(dot);
+            TextView name = text(FeatureLogic.ACCENT_NAMES[i], 12, R.attr.appInkSoft, false);
+            name.setGravity(Gravity.CENTER);
+            cell.addView(name);
+            accentLabels[i] = name;
+            cell.setClickable(true);
+            cell.setContentDescription(FeatureLogic.ACCENT_NAMES[i] + " accent");
+            cell.setOnClickListener(v -> {
+                AppState.setAccent(this, value);
+                recreate();
+            });
+            UiAnim.pressable(cell);
+            accentRow.addView(cell);
+        }
+        LinearLayout.LayoutParams accentLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        accentLp.topMargin = dp(10);
+        accentRow.setLayoutParams(accentLp);
+        appearance.addView(accentRow);
+        LinearLayout hapticRow = switchRow("Haptic feedback",
+                "A small vibration when you tap buttons and switches.");
+        swHaptics = (Switch) hapticRow.getTag();
+        swHaptics.setChecked(AppState.haptics(this));
+        swHaptics.setOnCheckedChangeListener((button, checked) -> {
+            AppState.setHaptics(this, checked);
+            if (checked) button.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        });
+        LinearLayout.LayoutParams hapticLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hapticLp.topMargin = dp(14);
+        hapticRow.setLayoutParams(hapticLp);
+        appearance.addView(hapticRow);
+        pageSettings.addView(appearance);
+
         pageSettings.addView(sectionTitle("Offline first"));
         LinearLayout offline = card();
         offline.addView(text("Works offline \u2014 online just makes it better",
@@ -1342,6 +1399,15 @@ public class MainActivity extends Activity {
         introMascot.setLayoutParams(introLp);
         c.addView(introMascot);
 
+        LinearLayout start = card();
+        start.addView(text("Start here — 3 steps", 16, R.attr.appInk, true));
+        start.addView(text("1  Choose a way in below. Most phones: "
+                + "No root.\n"
+                + "2  Pick the apps to sleep (turn on their switches).\n"
+                + "3  Tap Hibernate. Done — they wake when you open them.",
+                14, R.attr.appInkSoft, false));
+        c.addView(start);
+
         LinearLayout how = card();
         how.addView(text("How it works", 16, R.attr.appInk, true));
         how.addView(text("You pick the apps. When you tap Hibernate, K-Task "
@@ -1352,8 +1418,8 @@ public class MainActivity extends Activity {
         c.addView(how);
 
         LinearLayout needs = card();
-        needs.addView(text("Two permissions, both your choice", 16, R.attr.appInk, true));
-        needs.addView(text("Access — force-stopping other apps needs Root, the free "
+        needs.addView(text("Pick one way in", 16, R.attr.appInk, true));
+        needs.addView(text("Way in — force-stopping other apps needs Root, the free "
                 + "Shizuku helper app, or No root mode, which taps Force stop on "
                 + "the apps' own settings pages through an accessibility helper "
                 + "you turn on yourself. Without one of them, K-Task can show "
@@ -1363,7 +1429,7 @@ public class MainActivity extends Activity {
                 + "labels work from each app's recent activity when no helper "
                 + "is set up. It is never needed to put an app to sleep, and "
                 + "it only adds a labelled usage estimate to each row.", 14, R.attr.appInkSoft, false));
-        Button btnSetup = primaryButton("Set up access");
+        Button btnSetup = primaryButton("Choose a way in");
         btnSetup.setOnClickListener(v -> openAccess(true));
         needs.addView(btnSetup);
         c.addView(needs);
@@ -1378,6 +1444,12 @@ public class MainActivity extends Activity {
         battery.addView(btnBatteryIntro);
         c.addView(battery);
 
+        Button btnGuide = softButton("Read the simple guide");
+        btnGuide.setOnClickListener(v -> {
+            finishIntro();
+            showTutorial(TUT_HELP, null);
+        });
+        c.addView(btnGuide);
         Button btnSkip = primaryButton("Start using K-Task");
         btnSkip.setOnClickListener(v -> finishIntro());
         c.addView(btnSkip);
@@ -1393,7 +1465,7 @@ public class MainActivity extends Activity {
         pageAccess.setOrientation(LinearLayout.VERTICAL);
         LinearLayout c = pageAccess;
         c.addView(backRow("Back", this::backFromAccess));
-        c.addView(text("Access", 34, R.attr.appInk, true));
+        c.addView(text("Choose a way in", 34, R.attr.appInk, true));
         c.addView(text("How can K-Task put apps to sleep?", 17, R.attr.appInk, true));
         c.addView(text("Android does not let a normal app stop other apps directly. "
                 + "Root and Shizuku can — and without either, the No root way goes "
@@ -1401,45 +1473,9 @@ public class MainActivity extends Activity {
                 + "equals here: pick the one this phone can use — we will "
                 + "remember it.", 15, R.attr.appInkSoft, false));
 
-        LinearLayout root = card();
-        root.addView(text("Root", 17, R.attr.appInk, true));
-        root.addView(text("For rooted phones (Magisk and similar). The strongest way in.",
-                14, R.attr.appInkSoft, false));
-        tvRootStatus = text("", 14, R.attr.appAccent, true);
-        LinearLayout.LayoutParams rsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rsLp.topMargin = dp(8);
-        tvRootStatus.setLayoutParams(rsLp);
-        root.addView(tvRootStatus);
-        Button btnRoot = primaryButton("Use Root");
-        btnRoot.setOnClickListener(v -> onUseRootTapped());
-        root.addView(btnRoot);
-        Button btnRootGuide = softButton("How root access works");
-        btnRootGuide.setOnClickListener(v -> showTutorial(TUT_ROOT, null));
-        root.addView(btnRootGuide);
-        c.addView(root);
-
-        LinearLayout shizuku = card();
-        shizuku.addView(text("Shizuku", 17, R.attr.appInk, true));
-        shizuku.addView(text("No root needed. Uses the free Shizuku helper app.",
-                14, R.attr.appInkSoft, false));
-        tvShizukuStatus = text("", 14, R.attr.appAccent, true);
-        LinearLayout.LayoutParams ssLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ssLp.topMargin = dp(8);
-        tvShizukuStatus.setLayoutParams(ssLp);
-        shizuku.addView(tvShizukuStatus);
-        Button btnShizuku = primaryButton("Use Shizuku");
-        btnShizuku.setOnClickListener(v -> onUseShizukuTapped());
-        shizuku.addView(btnShizuku);
-        Button btnShizukuGuide = softButton("How to set up Shizuku");
-        btnShizukuGuide.setOnClickListener(v -> showTutorial(TUT_SHIZUKU, null));
-        shizuku.addView(btnShizukuGuide);
-        c.addView(shizuku);
-
         LinearLayout noroot = card();
-        noroot.addView(text("No root", 17, R.attr.appInk, true));
-        noroot.addView(text("No root and no Shizuku. K-Task opens each app's own "
+        noroot.addView(text("No root — best for most phones", 17, R.attr.appInk, true));
+        noroot.addView(text("You need: nothing extra. K-Task opens each app's own "
                 + "settings page and taps Force stop for you, one app at a time — "
                 + "the way Greenify works without root. It needs one helper turned "
                 + "on in the phone's Accessibility settings.", 14, R.attr.appInkSoft, false));
@@ -1456,6 +1492,44 @@ public class MainActivity extends Activity {
         btnNoRootGuide.setOnClickListener(v -> showTutorial(TUT_NOROOT, null));
         noroot.addView(btnNoRootGuide);
         c.addView(noroot);
+        LinearLayout shizuku = card();
+        shizuku.addView(text("Shizuku — fast, no root", 17, R.attr.appInk, true));
+        shizuku.addView(text("You need: the free Shizuku helper app, started again "
+                + "after each phone restart. Fast like Root.",
+                14, R.attr.appInkSoft, false));
+        tvShizukuStatus = text("", 14, R.attr.appAccent, true);
+        LinearLayout.LayoutParams ssLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ssLp.topMargin = dp(8);
+        tvShizukuStatus.setLayoutParams(ssLp);
+        shizuku.addView(tvShizukuStatus);
+        Button btnShizuku = primaryButton("Use Shizuku");
+        btnShizuku.setOnClickListener(v -> onUseShizukuTapped());
+        shizuku.addView(btnShizuku);
+        Button btnShizukuGuide = softButton("How to set up Shizuku");
+        btnShizukuGuide.setOnClickListener(v -> showTutorial(TUT_SHIZUKU, null));
+        shizuku.addView(btnShizukuGuide);
+        c.addView(shizuku);
+
+        LinearLayout root = card();
+        root.addView(text("Root — only for rooted phones", 17, R.attr.appInk, true));
+        root.addView(text("You need: a rooted phone (Magisk or similar). Fast, "
+                + "strong, and nothing extra to start each time.",
+                14, R.attr.appInkSoft, false));
+        tvRootStatus = text("", 14, R.attr.appAccent, true);
+        LinearLayout.LayoutParams rsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rsLp.topMargin = dp(8);
+        tvRootStatus.setLayoutParams(rsLp);
+        root.addView(tvRootStatus);
+        Button btnRoot = primaryButton("Use Root");
+        btnRoot.setOnClickListener(v -> onUseRootTapped());
+        root.addView(btnRoot);
+        Button btnRootGuide = softButton("How root access works");
+        btnRootGuide.setOnClickListener(v -> showTutorial(TUT_ROOT, null));
+        root.addView(btnRootGuide);
+        c.addView(root);
+
     }
 
     private void buildTutorialPage() {
@@ -1473,7 +1547,10 @@ public class MainActivity extends Activity {
         c.addView(tvTutorialBody);
         btnTutorialAction = primaryButton("");
         btnTutorialAction.setOnClickListener(v -> {
-            if (tutorialKind == TUT_SHIZUKU) {
+            if (tutorialKind == TUT_HELP) {
+                backFromTutorial();
+                selectTab(TAB_APPS, true);
+            } else if (tutorialKind == TUT_SHIZUKU) {
                 openShizukuApp();
             } else if (tutorialKind == TUT_NOROOT) {
                 openAccessibilitySettings();
@@ -1491,7 +1568,12 @@ public class MainActivity extends Activity {
         // Where Back goes: the Access page when the guide was
         // opened from there, the parent tab page otherwise.
         if (subScreen != SUB_TUTORIAL) tutorialReturnSub = subScreen;
-        if (kind == TUT_NOROOT) {
+        if (kind == TUT_HELP) {
+            tvTutorialTitle.setText("How K-Task works");
+            tvTutorialBody.setText(GuideLogic.HELP_TEXT
+                    + (note == null ? "" : "\n\n" + note));
+            btnTutorialAction.setText("Go to Apps");
+        } else if (kind == TUT_NOROOT) {
             tvTutorialTitle.setText("No root mode");
             tvTutorialBody.setText(
                     "No root and no Shizuku? K-Task can still put apps to "
@@ -1865,13 +1947,57 @@ public class MainActivity extends Activity {
             addAppGroup("Hibernated", hibernated);
         }
         if (shown == 0) {
-            appListBox.addView(text(apps.isEmpty()
-                    ? "No apps found."
-                    : "No apps match your search.", 14, R.attr.appInkSoft, false));
+            LinearLayout empty = card();
+            empty.addView(text(apps.isEmpty()
+                    ? "No apps found yet."
+                    : "No apps match \u201C" + searchText + "\u201D.",
+                    16, R.attr.appInk, true));
+            empty.addView(text(apps.isEmpty()
+                    ? "K-Task could not list your apps. Tap Refresh "
+                            + "to try again."
+                    : "Check the spelling, or clear the search to "
+                            + "see every app again.",
+                    14, R.attr.appInkSoft, false));
+            Button emptyBtn = primaryButton(apps.isEmpty()
+                    ? "Refresh app list" : "Clear search");
+            emptyBtn.setOnClickListener(v -> {
+                if (apps.isEmpty()) {
+                    loadApps(false);
+                } else {
+                    etSearch.setText("");
+                }
+            });
+            empty.addView(emptyBtn);
+            appListBox.addView(empty);
+        } else if (recommended.isEmpty() && noNeed.isEmpty()
+                && hibernated.isEmpty() && plain.isEmpty()) {
+            LinearLayout empty = card();
+            empty.addView(text("Every app shown is Safe", 16,
+                    R.attr.appInk, true));
+            empty.addView(text("Safe apps are never put to sleep. "
+                    + "Long-press an app below if you want K-Task "
+                    + "to sleep it.", 14, R.attr.appInkSoft, false));
+            Button emptyBtn = softButton("How Safe works");
+            emptyBtn.setOnClickListener(v -> showTutorial(TUT_HELP, null));
+            empty.addView(emptyBtn);
+            appListBox.addView(empty);
         }
         if (safeShown == 0) {
-            safeListBox.addView(text("Nothing is Safe right now. Long-press any app "
-                    + "to keep it safe.", 14, R.attr.appInkSoft, false));
+            safeListBox.addView(text(searchText.isEmpty()
+                    ? "Nothing is Safe right now. Long-press any app "
+                            + "above and choose Safe to protect it."
+                    : "No Safe app matches your search.",
+                    14, R.attr.appInkSoft, false));
+            Button safeBtn = softButton(searchText.isEmpty()
+                    ? "How Safe works" : "Clear search");
+            safeBtn.setOnClickListener(v -> {
+                if (searchText.isEmpty()) {
+                    showTutorial(TUT_HELP, null);
+                } else {
+                    etSearch.setText("");
+                }
+            });
+            safeListBox.addView(safeBtn);
         }
 
         // The header card counts the whole phone, not the
@@ -1888,7 +2014,7 @@ public class MainActivity extends Activity {
 
         boolean all = SleepLogic.allSelected(visiblePkgsInOrder(), marked, safe,
                 stoppedPkgs(), getPackageName());
-        tvSelectAll.setText(all ? "Clear" : "Select all");
+        tvSelectAll.setText(all ? "Clear shown" : "Select shown");
         lastWillSleepCount = willSleepCount;
         refreshActionBar();
 
@@ -1910,6 +2036,12 @@ public class MainActivity extends Activity {
                     ? "Mark apps below and they will sleep when you tap Hibernate."
                     : "Slept apps wake when you open them.");
         }
+        boolean accessReady = PrivAccess.isSetUp(this)
+                && !(PrivAccess.MODE_NOROOT.equals(PrivAccess.mode(this))
+                        && !PrivAccess.accessibilityEnabled(this));
+        btnNextStep.setText(GuideLogic.nextLabel(
+                GuideLogic.nextAction(accessReady, willSleepCount,
+                        recTotal), willSleepCount, recTotal));
         btnHibernate.setText(willSleepCount == 0
                 ? "Hibernate"
                 : "Hibernate " + willSleepCount + (willSleepCount == 1 ? " app" : " apps"));
@@ -2332,7 +2464,7 @@ public class MainActivity extends Activity {
                     .setMessage("Putting apps to sleep needs a way in: Root, "
                             + "Shizuku, or No root. Set one up first — it only "
                             + "takes a moment.")
-                    .setPositiveButton("Set up access",
+                    .setPositiveButton("Choose a way in",
                             (d, w) -> openAccess(false))
                     .setNegativeButton("Not now", null)
                     .show();
@@ -2407,7 +2539,7 @@ public class MainActivity extends Activity {
                             .setTitle("Sleeping did not start")
                             .setMessage(failed == null
                                     ? "The helper could not be reached." : failed)
-                            .setPositiveButton("Set up access",
+                            .setPositiveButton("Choose a way in",
                                     (d, w) -> openAccess(false))
                             .setNegativeButton("Close", null)
                             .show();
@@ -3278,7 +3410,7 @@ public class MainActivity extends Activity {
             }
             new AlertDialog.Builder(this)
                     .setTitle("What's new in " + info.versionName)
-                    .setMessage(FeatureLogic.WHATS_NEW_0_11)
+                    .setMessage(FeatureLogic.WHATS_NEW_0_12)
                     .setPositiveButton("Nice", null)
                     .setOnDismissListener(d ->
                             AppState.setLastSeenVersionCode(this, code))
