@@ -9,6 +9,7 @@ import com.cjd.ktaskzj.ShellClient;
 import com.cjd.ktaskzj.ShellProtocol;
 import com.cjd.ktaskzj.ShellServer;
 import com.cjd.ktaskzj.FeatureLogic;
+import com.cjd.ktaskzj.GuideLogic;
 import com.cjd.ktaskzj.SleepLogic;
 
 import java.io.IOException;
@@ -96,6 +97,7 @@ public class TestMain {
         testNoRootQueue();
         testNoRootWording();
         testFeatureLogic();
+        testGuideLogic();
         System.out.println(failures == 0
                 ? "ALL CHECKS PASSED"
                 : failures + " CHECK(S) FAILED");
@@ -539,7 +541,23 @@ public class TestMain {
                 "crash report local-only wording");
         check(FeatureLogic.clampAccent(99) == 0 && FeatureLogic.clampAccent(3) == 3,
                 "accent clamp");
-        check(FeatureLogic.WHATS_NEW_0_11.contains("Works offline"),
+        check(FeatureLogic.WHATS_NEW_0_12.contains("Works offline"),
                 "what's-new carries offline-first line");
+    }
+
+    private static void testGuideLogic() {
+        System.out.println("GuideLogic (v0.12):");
+        check(GuideLogic.nextAction(false, 3, 5) == GuideLogic.SET_UP_ACCESS,
+                "next step: way in first, before anything else");
+        check(GuideLogic.nextAction(true, 2, 5) == GuideLogic.HIBERNATE,
+                "next step: picked apps sleep next");
+        check(GuideLogic.nextAction(true, 0, 5) == GuideLogic.SELECT_RECOMMENDED,
+                "next step: one tap selects recommended");
+        check(GuideLogic.nextAction(true, 0, 0) == GuideLogic.READ_GUIDE,
+                "next step: nothing to do offers the guide, never dead");
+        check(GuideLogic.nextLabel(GuideLogic.HIBERNATE, 1, 0).contains("1 app")
+                && GuideLogic.HELP_TEXT.contains("No root")
+                && GuideLogic.HELP_TEXT.contains("Works offline"),
+                "guide labels plain, offline honest");
     }
 }
