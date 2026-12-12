@@ -129,6 +129,10 @@ public class MainActivity extends Activity {
     private int tutorialReturnSub = SUB_NONE;
     private boolean accessBackToIntro;
     private boolean activityStarted;
+    /** When Back was last pressed at the root (Apps tab,
+     *  nothing open): a second press inside BackNav's
+     *  window exits; one press only shows the hint. */
+    private long lastRootBackMs;
 
     // Chrome
     private ScrollView scrollMain;
@@ -323,6 +327,16 @@ public class MainActivity extends Activity {
         syncNoRootUi();
     }
 
+    /**
+     * Back walks back inside the app first (v0.14): the
+     * watching screen, the first-run screen and the
+     * sub-screen pages close to their parent; a running
+     * hibernate is never silently killed or abandoned; a
+     * search clears; Settings returns to Apps. Only at
+     * the root does Back exit, and only on a second press
+     * inside BackNav's window. Dialogs dismiss themselves
+     * (the system routes Back to them before here).
+     */
     @Override
     public void onBackPressed() {
         if (overlayProgress.getVisibility() == View.VISIBLE) {
@@ -344,7 +358,47 @@ public class MainActivity extends Activity {
             backFromAccess();
             return;
         }
-        super.onBackPressed();
+        if (hibernating) {
+            // A Root/Shizuku/Kill run is mid-flight on this
+            // screen. Back must not exit under it (its
+            // finish dialog belongs to this activity) and
+            // must not pretend to stop it: say so, stay.
+            toast("Hibernating now \u2014 Back does not stop "
+                    + "the run. It finishes in a moment.");
+            return;
+        }
+        if (NoRootRun.isActive()) {
+            // The watching screen was dismissed but the run
+            // is still flipping through Settings pages. The
+            // first Back warns (and arms the exit); a second
+            // one leaves the app while the run keeps going
+            // under its notification, Stop button included.
+            long now = System.currentTimeMillis();
+            if (BackNav.isExitPress(now, lastRootBackMs)) {
+                super.onBackPressed();
+                return;
+            }
+            lastRootBackMs = now;
+            toast("The No root run is still going \u2014 its "
+                    + "notification has the Stop button. "
+                    + "Press Back again to leave anyway.");
+            return;
+        }
+        if (currentTab == TAB_APPS && !searchText.isEmpty()) {
+            etSearch.setText("");
+            return;
+        }
+        if (currentTab != TAB_APPS) {
+            selectTab(TAB_APPS, true);
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (BackNav.isExitPress(now, lastRootBackMs)) {
+            super.onBackPressed();
+            return;
+        }
+        lastRootBackMs = now;
+        toast(BackNav.EXIT_HINT);
     }
 
     // ==================================================================
@@ -645,6 +699,9 @@ public class MainActivity extends Activity {
     }
 
     private void selectTab(int tab, boolean animate) {
+        // Moving anywhere disarms a pending root exit, so
+        // Back-then-tab-then-Back never exits by surprise.
+        lastRootBackMs = 0;
         boolean fromRight = tab > currentTab;
         currentTab = tab;
         // Tapping a tab always leaves any sub-screen: the pages
@@ -3306,6 +3363,9 @@ public class MainActivity extends Activity {
                 .create();
         dialog.setOnDismissListener(d -> {
             if (updateDialog == dialog) updateDialog = null;
+            if (updateDownloading) {
+                toast("Download continues in the background.");
+            }
         });
         updateDialog = dialog;
         dialog.show();
@@ -3329,7 +3389,9 @@ public class MainActivity extends Activity {
         nowBtn.setEnabled(false);
         nowBtn.setText("Downloading…");
         laterBtn.setEnabled(false);
-        dialog.setCancelable(false);
+        // Back still dismisses the popup (v0.14): the
+        // download keeps going and the installer opens
+        // when it lands, popup or no popup.
         final ProgressBar bar = content.findViewById(R.id.pbPopupDownload);
         final TextView status = content.findViewById(R.id.tvPopupStatus);
         bar.setVisibility(View.VISIBLE);
@@ -3362,13 +3424,12 @@ public class MainActivity extends Activity {
                 nowBtn.setEnabled(true);
                 nowBtn.setText("Update now");
                 laterBtn.setEnabled(true);
-                dialog.setCancelable(true);
             }
 
             @Override
             public void onInstallLaunched() {
-                try { dialog.dismiss(); } catch (Exception ignored) { }
                 finishUpdateDownload();
+                try { dialog.dismiss(); } catch (Exception ignored) { }
             }
         });
     }
@@ -3419,7 +3480,7 @@ public class MainActivity extends Activity {
             }
             new AlertDialog.Builder(this)
                     .setTitle("What's new in " + info.versionName)
-                    .setMessage(FeatureLogic.WHATS_NEW_0_13)
+                    .setMessage(FeatureLogic.WHATS_NEW_0_14)
                     .setPositiveButton("Nice", null)
                     .setOnDismissListener(d ->
                             AppState.setLastSeenVersionCode(this, code))

@@ -20,6 +20,7 @@ mkdir -p "$OUT"
     $SRC/SleepLogic.java \
     $SRC/FeatureLogic.java \
     $SRC/GuideLogic.java \
+    $SRC/BackNav.java \
     $SRC/AppClassifier.java \
     $SRC/MemInfo.java \
     $SRC/NoRootLogic.java \

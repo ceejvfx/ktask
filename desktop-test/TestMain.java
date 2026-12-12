@@ -10,6 +10,7 @@ import com.cjd.ktaskzj.ShellProtocol;
 import com.cjd.ktaskzj.ShellServer;
 import com.cjd.ktaskzj.FeatureLogic;
 import com.cjd.ktaskzj.GuideLogic;
+import com.cjd.ktaskzj.BackNav;
 import com.cjd.ktaskzj.SleepLogic;
 
 import java.io.IOException;
@@ -98,6 +99,7 @@ public class TestMain {
         testNoRootWording();
         testFeatureLogic();
         testGuideLogic();
+        testBackNav();
         System.out.println(failures == 0
                 ? "ALL CHECKS PASSED"
                 : failures + " CHECK(S) FAILED");
@@ -541,8 +543,23 @@ public class TestMain {
                 "crash report local-only wording");
         check(FeatureLogic.clampAccent(99) == 0 && FeatureLogic.clampAccent(3) == 3,
                 "accent clamp");
-        check(FeatureLogic.WHATS_NEW_0_13.contains("Works offline") && FeatureLogic.WHATS_NEW_0_13.contains("Less scrolling") && FeatureLogic.WHATS_NEW_0_13.contains("Help"),
+        check(FeatureLogic.WHATS_NEW_0_14.contains("Works offline") && FeatureLogic.WHATS_NEW_0_14.contains("Back"),
                 "what's-new carries offline-first line");
+    }
+
+    private static void testBackNav() {
+        System.out.println("BackNav (v0.14):");
+        check(!BackNav.isExitPress(10000, 0),
+                "first root Back never exits");
+        check(BackNav.isExitPress(10000, 9000)
+                && BackNav.isExitPress(10000, 8000),
+                "second root Back inside the window exits");
+        check(!BackNav.isExitPress(10001, 8000)
+                && !BackNav.isExitPress(9000, 10000),
+                "stale or future arm never exits");
+        check(BackNav.EXIT_HINT.equals("Press Back again to exit")
+                && BackNav.EXIT_WINDOW_MS == 2000L,
+                "family hint wording and window");
     }
 
     private static void testGuideLogic() {

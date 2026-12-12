@@ -7,12 +7,20 @@ code and design (the idea is the classic one Greenify made
 popular; nothing of Greenify's look, text or code is used).
 
 - Package: `com.cjd.ktaskzj`
-- Version: 0.13 (versionCode 13)
+- Version: 0.14 (versionCode 14)
 - Android 8.0+ (minSdk 26, targetSdk 34)
 - Signed with its OWN key — see `signing/keystore-info.txt`.
   K-Task, Hatch by CJVFX, Pack by CJVFX and CJ Hub all have
   different packages AND different signatures, so they install
   side by side and update independently.
+
+## What's new in 0.14
+
+- **Back stays in the app**: the phone Back button closes
+  sub-screens to their parent, clears a search, returns
+  Settings to Apps, and never stops or abandons a running
+  hibernate. Only at the start does Back exit, on a second
+  press ("Press Back again to exit").
 
 ## What's new in 0.13
 

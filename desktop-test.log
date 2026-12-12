@@ -84,4 +84,15 @@ FeatureLogic (v0.10):
   OK   crash report local-only wording
   OK   accent clamp
   OK   what's-new carries offline-first line
+GuideLogic (v0.12):
+  OK   next step: way in first, before anything else
+  OK   next step: picked apps sleep next
+  OK   next step: one tap selects recommended
+  OK   next step: nothing to do offers the guide, never dead
+  OK   guide labels plain, offline honest
+BackNav (v0.14):
+  OK   first root Back never exits
+  OK   second root Back inside the window exits
+  OK   stale or future arm never exits
+  OK   family hint wording and window
 ALL CHECKS PASSED
