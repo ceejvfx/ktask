@@ -7,12 +7,30 @@ code and design (the idea is the classic one Greenify made
 popular; nothing of Greenify's look, text or code is used).
 
 - Package: `com.cjd.ktaskzj`
-- Version: 0.11 (versionCode 11)
+- Version: 0.12 (versionCode 12)
 - Android 8.0+ (minSdk 26, targetSdk 34)
 - Signed with its OWN key — see `signing/keystore-info.txt`.
   K-Task, Hatch by CJVFX, Pack by CJVFX and CJ Hub all have
   different packages AND different signatures, so they install
   side by side and update independently.
+
+## What's new in 0.12
+
+- **Clearer start**: the Apps tab always shows one next step —
+  choose a way in, select the recommended apps in one tap, or
+  Hibernate what you picked. Settings now starts with Help,
+  then Way in; Appearance moved down.
+- **Simple guide**: plain-English "How K-Task works" (first-run,
+  Settings → Help, and empty states link to it). Mode cards are
+  ordered No root (best for most phones), Shizuku, Root, each
+  saying what you need. Consistent labels ("Choose a way in",
+  "Select shown").
+- **Empty states with a next action**: no search match offers
+  Clear search, no apps offers Refresh, empty Safe offers the
+  guide — no dead ends.
+- **Calmer animation**: the sleep/kill row animation stays
+  (pulse, grey-out, Asleep check) with gentler motion.
+- Works offline — online only helps the update check.
 
 ## What's new in 0.11
 
