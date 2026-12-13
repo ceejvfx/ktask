@@ -34,6 +34,16 @@ public final class FeatureLogic {
             + "\u2022 Works offline \u2014 online just makes it "
             + "better (update checks only).";
 
+    public static final String WHATS_NEW_0_17 =
+            "\u2022 Every popup is now a modern card with "
+            + "big, easy buttons \u2014 confirmations, "
+            + "warnings, the update popup, app actions and "
+            + "the schedule time picker. Back or tapping "
+            + "outside still closes them, and closing one "
+            + "never stops work that is already running.\n"
+            + "\u2022 Works offline \u2014 online just makes it "
+            + "better (update checks only).";
+
     private FeatureLogic() {}
 
     public static int clampAccent(int v) {

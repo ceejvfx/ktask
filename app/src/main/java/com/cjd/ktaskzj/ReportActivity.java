@@ -1,7 +1,6 @@
 package com.cjd.ktaskzj;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
@@ -422,13 +421,11 @@ public class ReportActivity extends Activity {
     }
 
     private void noAppFallback(String message) {
-        new AlertDialog.Builder(this)
-                .setTitle("Report saved as a draft")
-                .setMessage(message)
-                .setPositiveButton("Copy report",
-                        (d, w) -> copyReport())
-                .setNegativeButton("Keep draft", null)
-                .show();
+        CjDialog.showMessage(this, "Report saved as a draft", message,
+                new CjDialog.Button("Copy report",
+                        CjDialog.Style.PRIMARY, () -> copyReport()),
+                new CjDialog.Button("Keep draft",
+                        CjDialog.Style.SOFT, null));
     }
 
     private void copyReport() {
@@ -581,13 +578,13 @@ public class ReportActivity extends Activity {
     }
 
     private void clearDraft() {
-        new AlertDialog.Builder(this)
-                .setTitle("Clear this draft?")
-                .setMessage("The report text and screenshot "
+        CjDialog.showMessage(this, "Clear this draft?",
+                "The report text and screenshot "
                         + "choice are removed from this phone. "
                         + "Anything you already sent stays "
-                        + "sent.")
-                .setPositiveButton("Clear draft", (d, w) -> {
+                        + "sent.",
+                new CjDialog.Button("Clear draft",
+                        CjDialog.Style.DESTRUCTIVE, () -> {
                     cleared = true;
                     draftPrefs().edit().clear().apply();
                     typeIndex = 0;
@@ -599,9 +596,9 @@ public class ReportActivity extends Activity {
                     paintChips();
                     paintScreenshot();
                     tvStatus.setText("Draft cleared.");
-                })
-                .setNegativeButton("Keep it", null)
-                .show();
+                }),
+                new CjDialog.Button("Keep it",
+                        CjDialog.Style.SOFT, null));
     }
 
     // -----------------------------------------------------

@@ -1,8 +1,7 @@
 package com.cjd.ktaskzj;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.app.TimePickerDialog;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -186,7 +185,7 @@ public class MainActivity extends Activity {
     private TextView tvProgressLine;
     private ProgressBar pbRunProgress;
     private LinearLayout progressListBox;
-    private AlertDialog noRootSummaryDialog;
+    private Dialog noRootSummaryDialog;
     private boolean noRootFinishRendered;
     private boolean progressOverlayDismissed;
 
@@ -207,7 +206,8 @@ public class MainActivity extends Activity {
     private boolean actionBarShown;
     private boolean updateDownloading;
     private UpdateChecker.Entry updateEntry;
-    private AlertDialog updateDialog;
+    private Dialog updateDialog;
+    private CjDialog.Handle updateHandle;
     private int tutorialKind = TUT_SHIZUKU;
     private String tutorialNote;
 
@@ -441,34 +441,6 @@ public class MainActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
-    /** A ScrollView whose height never passes ~58% of the
-     *  screen, so a long dialog body scrolls inside its card
-     *  instead of pushing the title/buttons off screen. */
-    private ScrollView cappedScrollView() {
-        return new ScrollView(this) {
-            @Override
-            protected void onMeasure(int widthSpec, int heightSpec) {
-                int max = (int) (getResources().getDisplayMetrics()
-                        .heightPixels * 0.58f);
-                super.onMeasure(widthSpec, View.MeasureSpec
-                        .makeMeasureSpec(max, View.MeasureSpec.AT_MOST));
-            }
-        };
-    }
-
-    /** Long dialog text in a capped ScrollView; the dialog's
-     *  own title and buttons stay pinned and visible. */
-    private View scrollableDialogBody(CharSequence body) {
-        ScrollView scroll = cappedScrollView();
-        TextView text = new TextView(this);
-        text.setText(body);
-        text.setTextSize(15);
-        text.setTextColor(colorAttr(R.attr.appInkSoft));
-        text.setPadding(dp(24), dp(6), dp(24), dp(8));
-        scroll.addView(text);
-        return scroll;
-    }
-
     /** Update popup: only the what's-new text scrolls (capped);
      *  label, download progress and status stay pinned below
      *  it, and the dialog buttons stay on screen. */
@@ -478,25 +450,32 @@ public class MainActivity extends Activity {
         int index = box.indexOfChild(whats);
         if (index < 0) return;
         box.removeView(whats);
-        ScrollView scroll = cappedScrollView();
+        ScrollView scroll = CjDialog.cappedScrollView(this, 0.40f);
         scroll.addView(whats);
         box.addView(scroll, index, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
-    /** Every dialog can be left the same ways: its button,
-     *  Back, or a tap outside. */
-    private void makeDismissible(AlertDialog dialog) {
-        dialog.setCancelable(true);
-        dialog.setCanceledOnTouchOutside(true);
+    /** Every dialog is the modern CjDialog card (v0.17): it
+     *  can be left the same ways — its button, Back, or a
+     *  tap outside — and leaving never cancels work that is
+     *  already running. */
+    private Dialog showDismissible(String title, CharSequence body,
+                                   CjDialog.Button... buttons) {
+        return CjDialog.showMessage(this, title, body, buttons).dialog;
     }
 
-    private AlertDialog showDismissible(AlertDialog.Builder builder) {
-        AlertDialog dialog = builder.create();
-        makeDismissible(dialog);
-        dialog.show();
-        return dialog;
+    private CjDialog.Button primary(String text, Runnable onClick) {
+        return new CjDialog.Button(text, CjDialog.Style.PRIMARY, onClick);
+    }
+
+    private CjDialog.Button soft(String text) {
+        return new CjDialog.Button(text, CjDialog.Style.SOFT, null);
+    }
+
+    private CjDialog.Button destructive(String text, Runnable onClick) {
+        return new CjDialog.Button(text, CjDialog.Style.DESTRUCTIVE, onClick);
     }
 
     private TextView text(String s, float sp, int colorAttr, boolean bold) {
@@ -1307,18 +1286,7 @@ public class MainActivity extends Activity {
         });
         schedule.addView(scheduleRow);
         btnScheduleTime = softButton("Time: 11:00 PM");
-        btnScheduleTime.setOnClickListener(v -> {
-            TimePickerDialog picker = new TimePickerDialog(this,
-                (view, hour, minute) -> {
-                    AppState.setScheduleTime(this, hour, minute);
-                    ScheduleManager.sync(this);
-                    refreshSettings();
-                }, AppState.scheduleHour(this), AppState.scheduleMinute(this),
-                false);
-            picker.setCancelable(true);
-            picker.setCanceledOnTouchOutside(true);
-            picker.show();
-        });
+        btnScheduleTime.setOnClickListener(v -> showScheduleTimePicker());
         schedule.addView(btnScheduleTime);
         tvScheduleNote = text("", 13, R.attr.appInkSoft, false);
         schedule.addView(tvScheduleNote);
@@ -2503,31 +2471,32 @@ public class MainActivity extends Activity {
         if (!isSafe && !e.stopped) items.add("Kill — stop and remove from Recents");
         items.add(isSafe ? "Take off the Safe list" : "Mark as Safe");
         if (!isSafe) items.add("Open the app");
-        String[] labels = items.toArray(new String[0]);
-        showDismissible(new AlertDialog.Builder(this)
-                .setTitle(e.name)
-                .setItems(labels, (dialog, which) -> {
-                    String picked = labels[which];
-                    if (picked.startsWith("Kill")) {
-                        onKillTapped(e);
-                    } else if (picked.startsWith("Mark")) {
-                        Set<String> safe = AppState.safe(this);
-                        safe.add(e.pkg);
-                        AppState.setSafe(this, safe);
-                        Set<String> marked = AppState.marked(this);
-                        marked.remove(e.pkg);
-                        AppState.setMarked(this, marked);
-                        renderAppList();
-                    } else if (picked.startsWith("Take off")) {
-                        Set<String> safe = AppState.safe(this);
-                        safe.remove(e.pkg);
-                        AppState.setSafe(this, safe);
-                        renderAppList();
-                    } else if (picked.startsWith("Open")) {
-                        openApp(e.pkg);
-                    }
-                })
-                );
+        CjDialog.Item[] rows = new CjDialog.Item[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            final String picked = items.get(i);
+            rows[i] = new CjDialog.Item(picked, picked.startsWith("Kill"),
+                    () -> {
+                        if (picked.startsWith("Kill")) {
+                            onKillTapped(e);
+                        } else if (picked.startsWith("Mark")) {
+                            Set<String> safe = AppState.safe(this);
+                            safe.add(e.pkg);
+                            AppState.setSafe(this, safe);
+                            Set<String> marked = AppState.marked(this);
+                            marked.remove(e.pkg);
+                            AppState.setMarked(this, marked);
+                            renderAppList();
+                        } else if (picked.startsWith("Take off")) {
+                            Set<String> safe = AppState.safe(this);
+                            safe.remove(e.pkg);
+                            AppState.setSafe(this, safe);
+                            renderAppList();
+                        } else if (picked.startsWith("Open")) {
+                            openApp(e.pkg);
+                        }
+                    });
+        }
+        CjDialog.showList(this, e.name, rows);
     }
 
     private void openApp(String pkg) {
@@ -2581,6 +2550,131 @@ public class MainActivity extends Activity {
         renderAppList();
     }
 
+    /** The schedule time picker in the modern dialog card
+     *  (v0.17): hour/minute steppers and an AM/PM toggle,
+     *  12-hour like the old system picker. Save applies the
+     *  time exactly as the old picker did. */
+    private void showScheduleTimePicker() {
+        final int[] hour = {AppState.scheduleHour(this)};
+        final int[] minute = {AppState.scheduleMinute(this)};
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        final TextView display = text("", 30, R.attr.appInk, true);
+        display.setGravity(Gravity.CENTER);
+        box.addView(display);
+
+        LinearLayout steppers = new LinearLayout(this);
+        steppers.setOrientation(LinearLayout.HORIZONTAL);
+        steppers.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams stepLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        stepLp.topMargin = dp(12);
+        steppers.setLayoutParams(stepLp);
+
+        final TextView amPill = text("AM", 15, R.attr.appInk, true);
+        final TextView pmPill = text("PM", 15, R.attr.appInk, true);
+        final Runnable paint = () -> {
+            int h12 = hour[0] % 12;
+            if (h12 == 0) h12 = 12;
+            display.setText(String.format("%d:%02d %s", h12, minute[0],
+                    hour[0] < 12 ? "AM" : "PM"));
+            boolean am = hour[0] < 12;
+            amPill.setBackgroundResource(am
+                    ? R.drawable.btn_primary : R.drawable.btn_soft);
+            amPill.setTextColor(colorAttr(am
+                    ? R.attr.appAccentInk : R.attr.appInk));
+            pmPill.setBackgroundResource(am
+                    ? R.drawable.btn_soft : R.drawable.btn_primary);
+            pmPill.setTextColor(colorAttr(am
+                    ? R.attr.appInk : R.attr.appAccentInk));
+        };
+
+        steppers.addView(stepperGroup("Hour",
+                () -> { hour[0] = (hour[0] + 23) % 24; paint.run(); },
+                () -> { hour[0] = (hour[0] + 1) % 24; paint.run(); }));
+        View gap = new View(this);
+        steppers.addView(gap, new LinearLayout.LayoutParams(dp(16), 1));
+        steppers.addView(stepperGroup("Minute",
+                () -> { minute[0] = (minute[0] + 59) % 60; paint.run(); },
+                () -> { minute[0] = (minute[0] + 1) % 60; paint.run(); }));
+        box.addView(steppers);
+
+        LinearLayout ampm = new LinearLayout(this);
+        ampm.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams ampmLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        ampmLp.topMargin = dp(12);
+        ampm.setLayoutParams(ampmLp);
+        for (TextView pill : new TextView[]{amPill, pmPill}) {
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(dp(14), dp(10), dp(14), dp(10));
+            UiAnim.pressable(pill);
+        }
+        amPill.setOnClickListener(v -> {
+            if (hour[0] >= 12) hour[0] -= 12;
+            paint.run();
+        });
+        pmPill.setOnClickListener(v -> {
+            if (hour[0] < 12) hour[0] += 12;
+            paint.run();
+        });
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        ampm.addView(amPill, pillLp);
+        LinearLayout.LayoutParams pillLp2 = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        pillLp2.leftMargin = dp(10);
+        ampm.addView(pmPill, pillLp2);
+        box.addView(ampm);
+
+        paint.run();
+        CjDialog.showPinned(this, "Schedule time", box,
+                primary("Save", () -> {
+                    AppState.setScheduleTime(this, hour[0], minute[0]);
+                    ScheduleManager.sync(this);
+                    refreshSettings();
+                }),
+                soft("Cancel"));
+    }
+
+    private LinearLayout stepperGroup(String label, Runnable minus,
+                                      Runnable plus) {
+        LinearLayout group = new LinearLayout(this);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setGravity(Gravity.CENTER);
+        TextView caption = text(label, 13, R.attr.appInkSoft, false);
+        caption.setGravity(Gravity.CENTER);
+        group.addView(caption);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(6);
+        row.setLayoutParams(rowLp);
+        row.addView(stepButton("\u2212", minus));
+        View gap = new View(this);
+        row.addView(gap, new LinearLayout.LayoutParams(dp(10), 1));
+        row.addView(stepButton("+", plus));
+        group.addView(row);
+        return group;
+    }
+
+    private TextView stepButton(String label, Runnable onClick) {
+        TextView b = text(label, 20, R.attr.appInk, true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackgroundResource(R.drawable.btn_soft);
+        b.setPadding(dp(18), dp(8), dp(18), dp(8));
+        b.setOnClickListener(v -> onClick.run());
+        UiAnim.pressable(b);
+        return b;
+    }
+
     // ==================================================================
     // Hibernate + Kill
     // ==================================================================
@@ -2597,15 +2691,12 @@ public class MainActivity extends Activity {
             return;
         }
         if (!PrivAccess.isSetUp(this)) {
-            showDismissible(new AlertDialog.Builder(this)
-                    .setTitle("One more step")
-                    .setView(scrollableDialogBody("Putting apps to sleep needs a way in: Root, "
+            showDismissible("One more step",
+                    "Putting apps to sleep needs a way in: Root, "
                             + "Shizuku, or No root. Set one up first — it only "
-                            + "takes a moment."))
-                    .setPositiveButton("Choose a way in",
-                            (d, w) -> openAccess(false))
-                    .setNegativeButton("Not now", null)
-                    );
+                            + "takes a moment.",
+                    primary("Choose a way in", () -> openAccess(false)),
+                    soft("Not now"));
             return;
         }
         if (PrivAccess.MODE_NOROOT.equals(PrivAccess.mode(this))) {
@@ -2614,19 +2705,17 @@ public class MainActivity extends Activity {
         }
         if (!AppState.hibernateWarned(this)) {
             pendingTargets = targets;
-            showDismissible(new AlertDialog.Builder(this)
-                    .setTitle("Before the first sleep")
-                    .setView(scrollableDialogBody("Apps you put to sleep stop completely. Their "
+            showDismissible("Before the first sleep",
+                    "Apps you put to sleep stop completely. Their "
                             + "messages, alarms and updates pause until you open "
                             + "them again.\n\nSafe apps are never slept, and you "
-                            + "can wake any app just by opening it."))
-                    .setPositiveButton("Sleep them", (d, w) -> {
+                            + "can wake any app just by opening it.",
+                    primary("Sleep them", () -> {
                         AppState.markHibernateWarned(this);
                         runHibernate(pendingTargets);
                         pendingTargets = null;
-                    })
-                    .setNegativeButton("Cancel", null)
-                    );
+                    }),
+                    soft("Cancel"));
             return;
         }
         runHibernate(targets);
@@ -2673,14 +2762,12 @@ public class MainActivity extends Activity {
                     btnHibernate.setEnabled(true);
                     endRunChrome();
                     if (mascot != null) mascot.setMood(MiniMascotView.Mood.ERROR);
-                    showDismissible(new AlertDialog.Builder(this)
-                            .setTitle("Sleeping did not start")
-                            .setView(scrollableDialogBody(failed == null
-                                    ? "The helper could not be reached." : failed))
-                            .setPositiveButton("Choose a way in",
-                                    (d, w) -> openAccess(false))
-                            .setNegativeButton("Close", null)
-                            );
+                    showDismissible("Sleeping did not start",
+                            failed == null
+                                    ? "The helper could not be reached." : failed,
+                            primary("Choose a way in",
+                                    () -> openAccess(false)),
+                            soft("Close"));
                     renderAppList();
                     return;
                 }
@@ -2708,12 +2795,10 @@ public class MainActivity extends Activity {
                     btnHibernate.setEnabled(true);
                     endRunChrome();
                     renderAppList();
-                    showDismissible(new AlertDialog.Builder(this)
-                            .setTitle("Done")
-                            .setView(scrollableDialogBody(HibernateEngine.summary(done, names)
-                                    + ".\n\nSlept apps wake when you open them."))
-                            .setPositiveButton("OK", null)
-                            );
+                    showDismissible("Done",
+                            HibernateEngine.summary(done, names)
+                                    + ".\n\nSlept apps wake when you open them.",
+                            primary("OK", null));
                 }, UiAnim.on() ? 900 : 120);
             });
         }, "ktaskzj-hibernate");
@@ -2734,27 +2819,23 @@ public class MainActivity extends Activity {
         if (PrivAccess.MODE_NOROOT.equals(PrivAccess.mode(this))) {
             // No root mode can force-stop, but Recents is beyond
             // it — say so before, not after.
-            showDismissible(new AlertDialog.Builder(this)
-                    .setTitle("Kill " + e.name + "?")
-                    .setView(scrollableDialogBody("In No root mode, Kill can only force-stop "
+            showDismissible("Kill " + e.name + "?",
+                    "In No root mode, Kill can only force-stop "
                             + e.name + " — taking an app out of Recents needs "
-                            + "Root or Shizuku. It wakes when you open it again."))
-                    .setPositiveButton("Kill", (d, w) -> {
+                            + "Root or Shizuku. It wakes when you open it again.",
+                    destructive("Kill", () -> {
                         List<String> one = new ArrayList<>();
                         one.add(e.pkg);
                         startNoRootFlow(one, "kill");
-                    })
-                    .setNegativeButton("Cancel", null)
-                    );
+                    }),
+                    soft("Cancel"));
             return;
         }
-        showDismissible(new AlertDialog.Builder(this)
-                .setTitle("Kill " + e.name + "?")
-                .setView(scrollableDialogBody("This stops " + e.name + " completely and takes it out "
-                        + "of your Recents screen. It wakes when you open it again."))
-                .setPositiveButton("Kill", (d, w) -> runKill(e))
-                .setNegativeButton("Cancel", null)
-                );
+        showDismissible("Kill " + e.name + "?",
+                "This stops " + e.name + " completely and takes it out "
+                        + "of your Recents screen. It wakes when you open it again.",
+                destructive("Kill", () -> runKill(e)),
+                soft("Cancel"));
     }
 
     private void runKill(final AppEntry e) {
@@ -2834,36 +2915,32 @@ public class MainActivity extends Activity {
             return;
         }
         if (!PrivAccess.accessibilityEnabled(this)) {
-            showDismissible(new AlertDialog.Builder(this)
-                    .setTitle("Turn on the sleep helper")
-                    .setView(scrollableDialogBody("No root mode needs K-Task's accessibility "
+            showDismissible("Turn on the sleep helper",
+                    "No root mode needs K-Task's accessibility "
                             + "helper: it is what taps Force stop on each app's "
                             + "settings page for you. Android only lets you turn "
-                            + "it on yourself, in the system settings."))
-                    .setPositiveButton("How to turn it on",
-                            (d, w) -> showTutorial(TUT_NOROOT, null))
-                    .setNegativeButton("Not now", null)
-                    );
+                            + "it on yourself, in the system settings.",
+                    primary("How to turn it on",
+                            () -> showTutorial(TUT_NOROOT, null)),
+                    soft("Not now"));
             return;
         }
         if (!AppState.hibernateWarned(this) || !AppState.noRootWarned(this)) {
-            showDismissible(new AlertDialog.Builder(this)
-                    .setTitle("Before the first sleep")
-                    .setView(scrollableDialogBody("Apps you put to sleep stop completely. Their "
+            showDismissible("Before the first sleep",
+                    "Apps you put to sleep stop completely. Their "
                             + "messages, alarms and updates pause until you open "
                             + "them again.\n\nSafe apps are never slept, and you "
                             + "can wake any app just by opening it.\n\n"
                             + "No root mode works by opening each app's Settings "
                             + "page and tapping Force stop for you. Your screen "
                             + "will flip through Settings pages while this works. "
-                            + "Please don't touch your phone until it finishes."))
-                    .setPositiveButton("Sleep them", (d, w) -> {
+                            + "Please don't touch your phone until it finishes.",
+                    primary("Sleep them", () -> {
                         AppState.markHibernateWarned(this);
                         AppState.markNoRootWarned(this);
                         startNoRootRun(targets, type);
-                    })
-                    .setNegativeButton("Cancel", null)
-                    );
+                    }),
+                    soft("Cancel"));
             return;
         }
         startNoRootRun(targets, type);
@@ -3051,18 +3128,15 @@ public class MainActivity extends Activity {
         }
         // Marked before it goes up, so nothing can show it twice.
         NoRootRun.markSummaryShown();
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(NoRootRun.stoppedEarly() ? "Stopped" : "Done")
-                .setView(scrollableDialogBody(NoRootRun.summary()
-                        + ".\n\nSlept apps wake when you open them."))
-                .setPositiveButton("OK", null)
-                .create();
+        Dialog dialog = showDismissible(
+                NoRootRun.stoppedEarly() ? "Stopped" : "Done",
+                NoRootRun.summary()
+                        + ".\n\nSlept apps wake when you open them.",
+                primary("OK", null));
         dialog.setOnDismissListener(d -> {
             if (noRootSummaryDialog == dialog) noRootSummaryDialog = null;
         });
         noRootSummaryDialog = dialog;
-        makeDismissible(dialog);
-        dialog.show();
     }
 
     // ==================================================================
@@ -3429,41 +3503,40 @@ public class MainActivity extends Activity {
         String title = e.versionName != null && !e.versionName.trim().isEmpty()
                 ? "K-Task v" + e.versionName
                 : "K-Task update";
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Update found — " + title)
-                .setView(content)
-                .setPositiveButton("Update now", null)
-                .setNegativeButton("Later", null)
-                .create();
+        CjDialog.Handle handle = CjDialog.showPinned(this,
+                "Update found — " + title, content,
+                primary("Update now",
+                        () -> onPopupUpdateNow(e, updateHandle, content))
+                        .keepOpen(),
+                soft("Later"));
+        updateHandle = handle;
+        Dialog dialog = handle.dialog;
         dialog.setOnDismissListener(d -> {
             if (updateDialog == dialog) updateDialog = null;
+            if (updateHandle == handle) updateHandle = null;
             if (updateDownloading) {
                 toast("Download continues in the background.");
             }
         });
         updateDialog = dialog;
-        makeDismissible(dialog);
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
-                v -> onPopupUpdateNow(e, dialog, content));
     }
 
-    private void onPopupUpdateNow(final UpdateChecker.Entry e, final AlertDialog dialog,
+    private void onPopupUpdateNow(final UpdateChecker.Entry e,
+                                  final CjDialog.Handle handle,
                                   final View content) {
         if (updateDownloading) return;
+        if (handle == null) return;
         if (e.downloadUrl == null || e.downloadUrl.trim().isEmpty()) {
-            dialog.dismiss();
+            handle.dialog.dismiss();
             if (!UpdateChecker.openHub(this)) {
                 toast("Get the update from CJ Hub");
             }
             return;
         }
         updateDownloading = true;
-        final Button nowBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        final Button laterBtn = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
-        nowBtn.setEnabled(false);
-        nowBtn.setText("Downloading…");
-        laterBtn.setEnabled(false);
+        handle.setButtonEnabled(0, false);
+        handle.setButtonText(0, "Downloading…");
+        handle.setButtonEnabled(1, false);
         // Back still dismisses the popup (v0.14): the
         // download keeps going and the installer opens
         // when it lands, popup or no popup.
@@ -3496,15 +3569,15 @@ public class MainActivity extends Activity {
                 bar.setVisibility(View.GONE);
                 status.setVisibility(View.VISIBLE);
                 status.setText(message);
-                nowBtn.setEnabled(true);
-                nowBtn.setText("Update now");
-                laterBtn.setEnabled(true);
+                handle.setButtonEnabled(0, true);
+                handle.setButtonText(0, "Update now");
+                handle.setButtonEnabled(1, true);
             }
 
             @Override
             public void onInstallLaunched() {
                 finishUpdateDownload();
-                try { dialog.dismiss(); } catch (Exception ignored) { }
+                try { handle.dialog.dismiss(); } catch (Exception ignored) { }
             }
         });
     }
@@ -3553,13 +3626,12 @@ public class MainActivity extends Activity {
                 AppState.setLastSeenVersionCode(this, code);
                 return;
             }
-            showDismissible(new AlertDialog.Builder(this)
-                    .setTitle("What's new in " + info.versionName)
-                    .setView(scrollableDialogBody(FeatureLogic.WHATS_NEW_0_16))
-                    .setPositiveButton("Nice", null)
-                    .setOnDismissListener(d ->
-                            AppState.setLastSeenVersionCode(this, code))
-                    );
+            Dialog whatsNew = showDismissible(
+                    "What's new in " + info.versionName,
+                    FeatureLogic.WHATS_NEW_0_17,
+                    primary("Nice", null));
+            whatsNew.setOnDismissListener(d ->
+                    AppState.setLastSeenVersionCode(this, code));
         } catch (Exception ignored) {}
     }
 
